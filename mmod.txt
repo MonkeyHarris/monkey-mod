@@ -35,6 +35,10 @@ repositories.
 If you wish to disable country lookups, you can enable the "disable_geoip"
 option in comp.ini, or remove the GeoIP library and/or database.
 
+Changes from monkey mod 2.0 to monkey mod 2.1
+==============================================
+ * changed weapon priority so that Bazooka is higher priority selection than Flamethrower when 
+   there is no ammo (FREDZ)
 
 Changes from monkey cds 1.53 to monkey mod 2.0
 ==============================================

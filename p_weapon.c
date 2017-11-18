@@ -565,15 +565,15 @@ void NoAmmoWeaponChange (edict_t *ent)
 	}
 	// END JOSEPH
 
-	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("flamethrower"))]
-		&& ent->client->pers.inventory[ITEM_INDEX(FindItem("gas"))] )
+	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("gas"))]
+		&&  ent->client->pers.inventory[ITEM_INDEX(FindItem("flamethrower"))] )
 	{
 		ent->client->newweapon = FindItem ("flamethrower");
 		return;
 	}
 	
-	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("bazooka"))]
-		&& (ent->client->pers.weapon_clip[CLIP_ROCKETS] || ent->client->pers.inventory[ITEM_INDEX(FindItem("rockets"))]) )
+	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("rockets"))]
+		&&  ent->client->pers.inventory[ITEM_INDEX(FindItem("bazooka"))] )
 	{
 		ent->client->newweapon = FindItem ("Bazooka");
 		return;
