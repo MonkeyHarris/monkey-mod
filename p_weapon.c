@@ -89,13 +89,14 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 
 	// Ridah, start with gun loaded
 	if (!(other->client->pers.inventory[index]))
+	{
 		auto_reload = true;
 
-	//other->client->pers.inventory[index]++;
-	other->client->pers.inventory[index] = 1;
+		// if they pick a new weapon up make them mortal
+		other->client->invincible_framenum = 0;
+	}
 
-	//if they pick weapon up make them mortal
-	other->client->invincible_framenum = 0;
+	other->client->pers.inventory[index] = 1;
 
 	if (ent->item->ammo && !(ent->spawnflags & DROPPED_ITEM) )
 	{
@@ -139,7 +140,7 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 	}
 	
 	if (other->client->pers.weapon == FindItem ("SPistol"))
-			other->client->pers.silencer_shots = 20;
+		other->client->pers.silencer_shots = 20;
 
 	/*
 	if (other->client->pers.weapon != ent->item && 
@@ -150,13 +151,15 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 	
 	if (deathmatch_value)
 	{
-		if (other->client->pers.weapon != ent->item && auto_reload && (other->client->pers.weapon == FindItem ("Pistol") || other->client->pers.weapon == FindItem ("Pipe") ))
+		if (other->client->pers.weapon != ent->item && auto_reload
+			&& (other->client->pers.weapon == FindItem("Pipe") || other->client->pers.weapon == FindItem("Crowbar")
+				|| (other->client->pers.weapon == FindItem("Pistol") && (dm_realmode->value != 1 || !(other->client->pers.pistol_mods & WEAPON_MOD_DAMAGE)))))
 			other->client->newweapon = ent->item;
 	}
 	else
 	{
-	if (other->client->pers.weapon != ent->item && auto_reload)
-		other->client->newweapon = ent->item;
+		if (other->client->pers.weapon != ent->item && auto_reload)
+			other->client->newweapon = ent->item;
 	}
 	
 	
@@ -265,7 +268,7 @@ void ChangeWeapon (edict_t *ent)
 
 	if (!ent->client->pers.weapon)
 	{	// dead
-		ent->client->ps.gunindex = 0;
+		ent->client->ps.gunframe = ent->client->ps.gunindex = 0;
 		return;
 	}
 
@@ -360,24 +363,28 @@ void ChangeWeapon (edict_t *ent)
 			for (i=0; i<MAX_MODELPART_OBJECTS; i++)
 				ent->client->ps.model_parts[PART_BODY].skinnum[i] = 0; // will we have more than one skin???
 
-			ent->client->ps.num_parts++;
-			ent->client->ps.model_parts[PART_LEGS].modelindex = gi.modelindex("models/weapons/v_rocket_launcher/shell_a.mdx");
-			for (i=0; i<MAX_MODELPART_OBJECTS; i++)
-				ent->client->ps.model_parts[PART_LEGS].skinnum[i] = 0; // will we have more than one skin???		
+			// leave out shell and clip in instagib
+			if (dm_realmode->value != 3)
+			{
+				ent->client->ps.num_parts++;
+				ent->client->ps.model_parts[PART_LEGS].modelindex = gi.modelindex("models/weapons/v_rocket_launcher/shell_a.mdx");
+				for (i=0; i<MAX_MODELPART_OBJECTS; i++)
+					ent->client->ps.model_parts[PART_LEGS].skinnum[i] = 0; // will we have more than one skin???		
 
-			// note to self: not using this anymore
-			/*
-			ent->client->ps.num_parts++;
-			ent->client->ps.model_parts[PART_GUN].modelindex = gi.modelindex("models/weapons/v_rocket_launcher/shell_b.mdx");
-			for (i=0; i<MAX_MODELPART_OBJECTS; i++)
-				ent->client->ps.model_parts[PART_GUN].skinnum[i] = 0; // will we have more than one skin???		
-			*/
+				// note to self: not using this anymore
+				/*
+				ent->client->ps.num_parts++;
+				ent->client->ps.model_parts[PART_GUN].modelindex = gi.modelindex("models/weapons/v_rocket_launcher/shell_b.mdx");
+				for (i=0; i<MAX_MODELPART_OBJECTS; i++)
+					ent->client->ps.model_parts[PART_GUN].skinnum[i] = 0; // will we have more than one skin???		
+				*/
 
-			//posible conflict - tical
-			ent->client->ps.num_parts++;
-			ent->client->ps.model_parts[PART_GUN2].modelindex = gi.modelindex("models/weapons/v_rocket_launcher/clip.mdx");
-			for (i=0; i<MAX_MODELPART_OBJECTS; i++)
-				ent->client->ps.model_parts[PART_GUN2].skinnum[i] = 0; // will we have more than one skin???		
+				//posible conflict - tical
+				ent->client->ps.num_parts++;
+				ent->client->ps.model_parts[PART_GUN2].modelindex = gi.modelindex("models/weapons/v_rocket_launcher/clip.mdx");
+				for (i=0; i<MAX_MODELPART_OBJECTS; i++)
+					ent->client->ps.model_parts[PART_GUN2].skinnum[i] = 0; // will we have more than one skin???		
+			}
 		}
 		// END JOSEPH
 		else if (!strcmp (ent->client->pers.weapon->pickup_name , "SPistol"))
@@ -458,88 +465,6 @@ void ChangeWeapon (edict_t *ent)
 				ent->client->ps.model_parts[PART_BODY].skinnum[i] = 0; // will we have more than one skin???
 		}
 	}
-
-//	ent->client->ps.gunindex = gi.modelindex(ent->client->pers.weapon->view_model);
-#if 0
-	ent->client->anim_priority = ANIM_PAIN;
-	if(ent->client->ps.pmove.pm_flags & PMF_DUCKED)
-	{
-		int rnd;
-
-		rnd = rand()%3;
-
-		if (rnd==0)
-		{
-			ent->s.frame = FRAME_crouch_pain1_01;
-			ent->client->anim_end = FRAME_crouch_pain1_08;
-		}
-		else if (rnd==1)
-		{
-			ent->s.frame = FRAME_crouch_pain2_01;
-			ent->client->anim_end = FRAME_crouch_pain2_06;
-		}
-		else if (rnd==2)
-		{
-			ent->s.frame = FRAME_crouch_pain3_01;
-			ent->client->anim_end = FRAME_crouch_pain3_06;
-		}
-	}
-	else
-	{
-		int rnd;
-
-		/*
-		rnd = rand()%3;
-
-		if (rnd==0)
-		{
-			ent->s.frame = FRAME_pain1_01;
-			ent->client->anim_end = FRAME_pain1_05;
-		}
-		else if (rnd==1)
-		{
-			ent->s.frame = FRAME_pain2_01;
-			ent->client->anim_end = FRAME_pain2_05;
-		}
-		else if (rnd==2)
-		{
-			ent->s.frame = FRAME_pain3_01;
-			ent->client->anim_end = FRAME_pain3_05;
-		}
-		*/
-		rnd = rand()%6;
-
-		switch (rnd)
-		{
-		case 0:
-			ent->s.frame = FRAME_pain_Rarm_01;
-			ent->client->anim_end = FRAME_pain_Rarm_10;
-			break;
-		case 1:
-			ent->s.frame = FRAME_pain_Larm_01;
-			ent->client->anim_end = FRAME_pain_Larm_09;
-			break;
-		case 2:
-			ent->s.frame = FRAME_pain_chest_01;
-			ent->client->anim_end = FRAME_pain_chest_09;
-			break;
-		case 3:
-			ent->s.frame = FRAME_pain_head_01;
-			ent->client->anim_end = FRAME_pain_head_10;
-			break;
-		case 4:
-			ent->s.frame = FRAME_pain_Rleg_01;
-			ent->client->anim_end = FRAME_pain_Rleg_10;
-			break;
-		case 5:
-			ent->s.frame = FRAME_pain_Lleg_01;
-			ent->client->anim_end = FRAME_pain_Lleg_08;
-			break;
-		}
-
-	}
-
-#endif
 }
 
 /*
@@ -549,13 +474,6 @@ NoAmmoWeaponChange
 */
 void NoAmmoWeaponChange (edict_t *ent)
 {
-	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("grenade launcher"))] 
-		&& (ent->client->pers.weapon_clip[CLIP_GRENADES] || ent->client->pers.inventory[ITEM_INDEX(FindItem("grenades"))]) )
-	{
-		ent->client->newweapon = FindItem ("grenade launcher");
-		return;
-	}
-
 	// JOSEPH 16-APR-99
 	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("heavy machinegun"))]
 		&& (ent->client->pers.weapon_clip[CLIP_SLUGS] || ent->client->pers.inventory[ITEM_INDEX(FindItem("308cal"))]) )
@@ -565,34 +483,41 @@ void NoAmmoWeaponChange (edict_t *ent)
 	}
 	// END JOSEPH
 
-	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("flamethrower"))]
-		&& ent->client->pers.inventory[ITEM_INDEX(FindItem("gas"))] )
-	{
-		ent->client->newweapon = FindItem ("flamethrower");
-		return;
-	}
-	
 	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("bazooka"))]
 		&& (ent->client->pers.weapon_clip[CLIP_ROCKETS] || ent->client->pers.inventory[ITEM_INDEX(FindItem("rockets"))]) )
 	{
 		ent->client->newweapon = FindItem ("Bazooka");
 		return;
 	}
-	
+
+	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("flamethrower"))]
+		&& ent->client->pers.inventory[ITEM_INDEX(FindItem("gas"))] )
+	{
+		ent->client->newweapon = FindItem ("flamethrower");
+		return;
+	}
+
 	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("tommygun"))]
 		&& (ent->client->pers.weapon_clip[CLIP_TOMMYGUN] || ent->client->pers.inventory[ITEM_INDEX(FindItem("bullets"))]) )
 	{
 		ent->client->newweapon = FindItem ("tommygun");
 		return;
 	}
-	
+
 	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("shotgun"))]
 		&& (ent->client->pers.weapon_clip[CLIP_SHOTGUN] || ent->client->pers.inventory[ITEM_INDEX(FindItem("shells"))]) )
 	{
 		ent->client->newweapon = FindItem ("shotgun");
 		return;
 	}
-			
+
+	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("grenade launcher"))] 
+		&& (ent->client->pers.weapon_clip[CLIP_GRENADES] || ent->client->pers.inventory[ITEM_INDEX(FindItem("grenades"))]) )
+	{
+		ent->client->newweapon = FindItem ("grenade launcher");
+		return;
+	}
+
 	if ( ent->client->pers.inventory[ITEM_INDEX(FindItem("pistol"))]
 		&& (ent->client->pers.weapon_clip[CLIP_PISTOL] || ent->client->pers.inventory[ITEM_INDEX(FindItem("bullets"))]) )
 	{
@@ -622,40 +547,29 @@ void Think_FlashLight (edict_t *ent)
 	edict_t	*light;
 	vec3_t	angles, origin;
 
-	if (ent->health < 1)
+	if (!ent->client->flashlight)
 		return;
 
-	if (ent->client->flashlight)
+	if (ent->health < 1 || ent->solid == SOLID_NOT)
 	{
-		VectorCopy (ent->client->v_angle, angles);
-		VectorCopy (ent->s.origin, origin);
-		AngleVectors (angles, forward, NULL, NULL);
-		VectorCopy (origin, end);
-		VectorMA (end, 8194, forward, end);
-
-		VectorSet (mins, -8, -8, -8 );
-		VectorSet (maxs, 8, 8, 8);
-
-		tr = gi.trace (ent->s.origin, mins, maxs, end, ent, MASK_SHOT);
-
-		if (((tr.ent) && (tr.ent->s.renderfx2 & RF2_SURF_ALPHA)) || ((tr.contents & MASK_ALPHA))) 
-		{
-			vec3_t	start;
-			VectorCopy (tr.endpos, start);
-			VectorMA (start, 8, forward, start);
-			tr = gi.trace (start, mins, maxs, end, ent, MASK_SHOT);
-		}
-
-		light = G_Spawn();
-		VectorCopy (tr.endpos, light->s.origin);
-		light->s.renderfx |= RF_BEAM;
-		light->s.effects |= EF_FLASHLIGHT;
-		light->nextthink = level.time + 0.1;
-		light->think = G_FreeEdict;
-		gi.linkentity (light);
+		G_FreeEdict(ent->client->flashlight);
+		ent->client->flashlight = NULL;
+		return;
 	}
 
+	VectorCopy (ent->client->v_angle, angles);
+	VectorCopy (ent->s.origin, origin);
+	AngleVectors (angles, forward, NULL, NULL);
+	VectorCopy (origin, end);
+	VectorMA (end, 8194, forward, end);
 
+	VectorSet (mins, -8, -8, -8 );
+	VectorSet (maxs, 8, 8, 8);
+
+	tr = AlphaTrace(ent->s.origin, mins, maxs, end, ent, MASK_OPAQUE | CONTENTS_MONSTER);
+
+	VectorCopy (tr.endpos, ent->client->flashlight->s.origin);
+	gi.linkentity (ent->client->flashlight);
 }
 
 /*
@@ -667,8 +581,7 @@ Called by ClientBeginServerFrame and ClientThink
 */		
 void Think_Weapon (edict_t *ent)
 {
-	// make sure flamethrower is disabled when it should be
-	ent->s.renderfx2 &= ~RF2_FLAMETHROWER;
+	int oldstate, oldframe;
 
 	// if just died, put the weapon away
 	if (ent->health < 1)
@@ -677,6 +590,16 @@ void Think_Weapon (edict_t *ent)
 		ChangeWeapon (ent);
 	}
 	
+	// attacks may be immediate but otherwise wait for 10hz animation timer
+	if (!ent->client->weapon_thunk && ent->client->framehold < framerate / 10)
+		return;
+
+	oldstate = ent->client->weaponstate;
+	oldframe = ent->client->ps.gunframe;
+
+	// make sure flamethrower is disabled when it should be
+	ent->s.renderfx2 &= ~RF2_FLAMETHROWER;
+
 	if (ent->client->pers.weapon && ent->client->pers.weapon->weaponthink)
 	{
 		is_quad = (ent->client->quad_framenum > level.framenum);
@@ -689,6 +612,13 @@ void Think_Weapon (edict_t *ent)
 		ent->client->pers.weapon->weaponthink (ent);
 	}
 
+	if (ent->client->framehold < framerate / 10 && ent->client->weaponstate == oldstate)
+		ent->client->ps.gunframe = oldframe; // state didn't change early, restore current frame
+	else
+	{
+		ent->client->framehold = 0;
+		ent->client->canattack = (ent->client->weaponstate == WEAPON_READY && oldstate != WEAPON_FIRING);
+	}
 }
 
 
@@ -719,13 +649,13 @@ void Use_Weapon (edict_t *ent, gitem_t *item)
 
 		if (!ent->client->pers.inventory[ammo_index] && !ent->client->pers.weapon_clip [clip_index])
 		{
-			cprintf (ent, PRINT_HIGH, "No %s for %s.\n", ammo_item->pickup_name, item->pickup_name);
+			gi.cprintf (ent, PRINT_HIGH, "No %s for %s.\n", ammo_item->pickup_name, item->pickup_name);
 			return;
 		}
 		/*
 		if (ent->client->pers.inventory[ammo_index] < item->quantity)
 		{
-			cprintf (ent, PRINT_HIGH, "Not enough %s for %s.\n", ammo_item->pickup_name, item->pickup_name);
+			gi.cprintf (ent, PRINT_HIGH, "Not enough %s for %s.\n", ammo_item->pickup_name, item->pickup_name);
 			return;
 		}
 		*/
@@ -786,7 +716,7 @@ void Use_Weapon2 (edict_t *ent, gitem_t *item)
 
 		if (!ent->client->pers.inventory[ammo_index] && !g_select_empty->value && !ent->client->pers.weapon_clip [clip_index])
 		{
-			cprintf (ent, PRINT_HIGH, "No %s for %s.\n", ammo_item->pickup_name, item->pickup_name);
+			gi.cprintf (ent, PRINT_HIGH, "No %s for %s.\n", ammo_item->pickup_name, item->pickup_name);
 			return;
 		}
 	}
@@ -807,13 +737,16 @@ void Drop_Weapon (edict_t *ent, gitem_t *item)
 	int		index;
 
 	if ((int)(dmflags->value) & DF_WEAPONS_STAY)
+	{
+		gi.cprintf (ent, PRINT_HIGH, "Weapons are not dropable\n");
 		return;
+	}
 
 	index = ITEM_INDEX(item);
 	// see if we're already using it
 	if ( ((item == ent->client->pers.weapon) || (item == ent->client->newweapon))&& (ent->client->pers.inventory[index] == 1) )
 	{
-		cprintf (ent, PRINT_HIGH, "Can't drop current weapon\n");
+		gi.cprintf (ent, PRINT_HIGH, "Can't drop current weapon\n");
 		return;
 	}
 
@@ -939,6 +872,15 @@ void Weapon_Generic (edict_t *ent, int FRAME_ACTIVATE_LAST, int FRAME_FIRE_LAST,
 
 	if (ent->client->weaponstate == WEAPON_ACTIVATING)
 	{
+		// cancel/reverse activation if another weapon is wanted
+		if (ent->client->newweapon)
+		{
+			ent->client->ps.gunframe -= deathmatch_value ? 2 : 1;
+			if (ent->client->ps.gunframe <= 0)
+				ChangeWeapon (ent);
+			return;
+		}
+
 		if (ent->client->ps.gunframe == FRAME_ACTIVATE_LAST)
 		{
 			ent->client->weaponstate = WEAPON_READY;
@@ -1039,7 +981,7 @@ void Weapon_Generic (edict_t *ent, int FRAME_ACTIVATE_LAST, int FRAME_FIRE_LAST,
 				return;
 			}
 
-			if (pause_frames)
+/*			if (pause_frames) // messes up weapon bobbing
 			{
 				for (n = 0; pause_frames[n]; n++)
 				{
@@ -1049,7 +991,7 @@ void Weapon_Generic (edict_t *ent, int FRAME_ACTIVATE_LAST, int FRAME_FIRE_LAST,
 							return;
 					}
 				}
-			}
+			}*/
 
 			ent->client->ps.gunframe++;
 			return;
@@ -1408,11 +1350,13 @@ void Blackjack_Hit (edict_t *ent, vec3_t vorigin, int damage)
 	else if (ent->client->ps.weapon_usage > 10)
 		ent->client->ps.rdflags |= RDF_SKINPLUS;
 	
-	
-	gi.WriteByte (svc_muzzleflash);
-	gi.WriteShort (ent-g_edicts);
-	gi.WriteByte (MZ_BLACKJACK_SWING);
-	gi.multicast (ent->s.origin, MULTICAST_PVS);
+	if (ent->waterlevel < 3)
+	{
+		gi.WriteByte (svc_muzzleflash);
+		gi.WriteShort (ent-g_edicts);
+		gi.WriteByte (MZ_BLACKJACK_SWING);
+		gi.multicast (ent->s.origin, MULTICAST_PVS);
+	}
 }
 
 void Weapon_Blackjack_Hit (edict_t *ent)
@@ -1441,6 +1385,9 @@ void Weapon_Blackjack (edict_t *ent)
 	}
 	
 	Weapon_Generic (ent, 5, 13, 31, 36, pause_frames, fire_frames, Weapon_Blackjack_Hit);
+
+	if (!ent->client->pers.weapon || ent->client->pers.weapon->weaponthink != Weapon_Blackjack)
+		return;
 
 	ent->client->ps.model_parts[PART_BODY].invisible_objects = 0;
 	
@@ -1475,11 +1422,13 @@ void Crowbar_Hit (edict_t *ent, vec3_t vorigin, int damage)
 	else if (ent->client->ps.weapon_usage > 10)
 		ent->client->ps.rdflags |= RDF_SKINPLUS;
 	
-	
-	gi.WriteByte (svc_muzzleflash);
-	gi.WriteShort (ent-g_edicts);
-	gi.WriteByte (MZ_CROWBAR_SWING);
-	gi.multicast (ent->s.origin, MULTICAST_PVS);
+	if (ent->waterlevel < 3)
+	{
+		gi.WriteByte (svc_muzzleflash);
+		gi.WriteShort (ent-g_edicts);
+		gi.WriteByte (MZ_CROWBAR_SWING);
+		gi.multicast (ent->s.origin, MULTICAST_PVS);
+	}
 }
 
 void Weapon_Crowbar_Hit (edict_t *ent)
@@ -1508,6 +1457,9 @@ void Weapon_Crowbar (edict_t *ent)
 	}
 	
 	Weapon_Generic (ent, 5, 13, 31, 36, pause_frames, fire_frames, Weapon_Crowbar_Hit);
+
+	if (!ent->client->pers.weapon || ent->client->pers.weapon->weaponthink != Weapon_Crowbar)
+		return;
 
 	ent->client->ps.model_parts[PART_BODY].invisible_objects = 0;
 	
@@ -1631,6 +1583,50 @@ void Eject_Tommy_Shell (edict_t *ent)
 }
 // END JOSEPH
 
+void Weapon_Railgun_Fire (edict_t *ent)
+{
+	vec3_t		start;
+	vec3_t		forward, right;
+	vec3_t		offset;
+	int			damage;
+	int			kick;
+
+	if (ent->client->ps.gunframe == 6)
+	{
+		damage = 100;
+		kick = 200;
+
+		if (is_quad)
+		{
+			damage *= 4;
+			kick *= 4;
+		}
+
+		AngleVectors (ent->client->v_angle, forward, right, NULL);
+
+		VectorScale (forward, -3, ent->client->kick_origin);
+		ent->client->kick_angles[0] = -3;
+
+//		VectorSet(offset, 8, 7, ent->viewheight-8);
+		VectorSet(offset, 12, 0, ent->viewheight);
+		P_ProjectSource (ent->client, ent->s.origin, offset, forward, right, start);
+		fire_rail (ent, start, forward, damage, kick);
+
+		// send muzzle flash
+		gi.WriteByte (svc_muzzleflash);
+		gi.WriteShort (ent-g_edicts);
+		gi.WriteByte (MZ_RAILGUN | is_silenced);
+		gi.multicast (ent->s.origin, MULTICAST_PVS);
+
+		ent->client->ps.gunframe++;
+
+/*		if (! ( (int)dmflags->value & DF_INFINITE_AMMO ) )
+			ent->client->pers.inventory[ent->client->ammo_index]--;*/
+	}
+	else if (ent->client->ps.gunframe == 13)
+		ent->client->ps.gunframe = 30;
+}
+
 // WEAPON PISTOL
 void Pistol_Fire (edict_t *ent, vec3_t vorigin, int damage)
 {
@@ -1651,7 +1647,7 @@ void Pistol_Fire (edict_t *ent, vec3_t vorigin, int damage)
 	VectorScale (forward, -2, ent->client->kick_origin);
 
 	ent->client->kick_angles[0] = -4;
-    
+
 	fire_bullet (ent, start, forward, damage, kick, DEFAULT_BULLET_HSPREAD, DEFAULT_BULLET_VSPREAD, MOD_PISTOL);
 	
 	if (ent->client->pers.pistol_mods & WEAPON_MOD_DAMAGE)
@@ -1723,25 +1719,9 @@ void Weapon_Pistol_Fire (edict_t *ent)
 	{
 		if (!ent->client->pers.weapon_clip[ent->client->clip_index])
 		{
-			ent->client->reload_weapon = false;
-			ent->client->weaponstate = WEAPON_RELOADING;
-			
-			if (ent->client->pers.inventory[ent->client->ammo_index] < MAX_PISTOL_ROUNDS)
-			{
-				rounds = ent->client->pers.inventory[ent->client->ammo_index];
-			}
-			else 
-				rounds = MAX_PISTOL_ROUNDS;
+			ent->client->ps.gunframe++;
 
-			ent->client->pers.weapon_clip[ent->client->clip_index] = rounds;
-			ent->client->pers.inventory[ent->client->ammo_index] -= rounds;
-			ent->client->ps.gunframe++;	
-			if (ent->client->pers.pistol_mods & WEAPON_MOD_RELOAD)
-				;//gi.dprintf ("need fast reload sound\n");
-			else
-				gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/clip_out.wav"), 1, ATTN_NORM, 0);
-
-			if (! ent->client->pers.weapon_clip[ent->client->clip_index])
+			if (!ent->client->pers.inventory[ent->client->ammo_index])
 			{
 				if (level.time >= ent->pain_debounce_time)
 				{
@@ -1749,6 +1729,11 @@ void Weapon_Pistol_Fire (edict_t *ent)
 					ent->pain_debounce_time = level.time + 1;
 				}
 				NoAmmoWeaponChange (ent);
+			}
+			else
+			{
+				ent->client->reload_weapon = true;
+				ent->client->ps.gunframe = 29;
 			}
 		}
 		else
@@ -1763,6 +1748,9 @@ void Weapon_Pistol (edict_t *ent)
 	//static int	pause_frames[]	= {46, 0, 0};
 	static int	pause_frames[]	= {0, 0, 0};
 	static int	fire_frames[]	= {6, 10, 0};
+
+	if (!ent->client->pers.weapon_clip[ent->client->clip_index] && ent->client->pers.inventory[ent->client->ammo_index])
+		ent->client->reload_weapon = true;
 
 	if (ent->client->reload_weapon)
 	{
@@ -1791,38 +1779,16 @@ void Weapon_Pistol (edict_t *ent)
 		else
 			ent->client->reload_weapon = false;
 	}
-	else if (!ent->client->pers.weapon_clip[ent->client->clip_index] && ent->client->pers.inventory[ent->client->ammo_index])
-	{
-		if (ent->client->ps.gunframe >= 28 && ent->client->ps.gunframe <= 44)
-		{
-			ent->client->reload_weapon = false;
-			ent->client->ps.gunframe = 10;
-			ent->client->weaponstate = WEAPON_RELOADING;
-
-			if (ent->client->pers.inventory[ent->client->ammo_index] < MAX_PISTOL_ROUNDS)
-			{
-				rounds = ent->client->pers.inventory[ent->client->ammo_index];
-			}
-			else 
-				rounds = MAX_PISTOL_ROUNDS;
-
-			ent->client->pers.weapon_clip[ent->client->clip_index] = rounds;
-			ent->client->pers.inventory[ent->client->ammo_index] -= rounds;
-		}
-	}
 	
 	if (ent->client->pers.pistol_mods & WEAPON_MOD_DAMAGE)
 		ent->client->ps.gunindex = gi.modelindex("models/weapons/v_colt/magnum.mdx");
 
 	Weapon_Generic (ent, 5, 28, 44, 49, pause_frames, fire_frames, Weapon_Pistol_Fire);
 
-	if (ent->client->pers.pistol_mods & WEAPON_MOD_RELOAD)
-	{
-		if (ent->client->ps.gunframe == 21)
-			ent->client->ps.gunframe = 26;
-	}
+	if (!ent->client->pers.weapon || ent->client->pers.weapon->weaponthink != Weapon_Pistol)
+		return;
 	
-	if (ent->client->ps.gunframe >= 10 && ent->client->ps.gunframe <= 28) 
+	if (ent->client->ps.gunframe >= 10 && ent->client->ps.gunframe <= 28)
 	{
 		ent->client->ps.model_parts[PART_BODY].invisible_objects = 0;
 	}
@@ -1835,16 +1801,18 @@ void Weapon_Pistol (edict_t *ent)
 	if (ent->client->ps.gunframe == 11)
 		gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/clip_out.wav"), 1, ATTN_NORM, 0);
 
-	if (ent->client->ps.gunframe == 18)
+	if (ent->client->ps.gunframe == (ent->client->pers.pistol_mods & WEAPON_MOD_RELOAD ? 19 : 21))
 		gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/clip_in.wav"), 1, ATTN_NORM, 0);
 
-	if (ent->client->ps.gunframe >= 10 && ent->client->ps.gunframe <= 24) 
+	if (ent->client->ps.gunframe >= 10 && ent->client->ps.gunframe <= 24)
 	{
 		ent->client->ps.model_parts[PART_GUN].invisible_objects = 0;
 	}
 	else
 		ent->client->ps.model_parts[PART_GUN].invisible_objects = (1<<0 | 1<<1);
 
+	if ((ent->client->pers.pistol_mods & WEAPON_MOD_RELOAD) && ent->client->ps.gunframe >= 11 && ent->client->ps.gunframe <= 28)
+		ent->client->ps.gunframe++;
 }
 
 
@@ -1870,7 +1838,7 @@ void SPistol_Fire (edict_t *ent, vec3_t vorigin, int damage)
 	VectorScale (forward, -2, ent->client->kick_origin);
 	
 	ent->client->kick_angles[0] = -4;
-    
+
 	fire_bullet (ent, start, forward, damage, kick, DEFAULT_BULLET_HSPREAD, DEFAULT_BULLET_VSPREAD, MOD_SILENCER);
 	
 	gi.WriteByte (svc_muzzleflash);
@@ -1880,18 +1848,6 @@ void SPistol_Fire (edict_t *ent, vec3_t vorigin, int damage)
 
 	if (! ( (int)dmflags->value & DF_INFINITE_AMMO && deathmatch_value ) )
 		ent->client->pers.weapon_clip[ent->client->clip_index]--;
-
-	if (!ent->client->pers.weapon_clip[ent->client->clip_index] && !ent->client->pers.inventory[ ent->client->ammo_index])
-		{
-			if (level.time >= ent->pain_debounce_time)
-			{
-				gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/noammo.wav"), 1, ATTN_NORM, 0);
-				ent->pain_debounce_time = level.time + 1;
-			}
-			NoAmmoWeaponChange (ent);
-		}
-    
-	Eject_Pistol_Shell(ent);
 }
 
 
@@ -1945,25 +1901,9 @@ void Weapon_SPistol_Fire (edict_t *ent)
 	{
 		if (!ent->client->pers.weapon_clip[ent->client->clip_index])
 		{
-			ent->client->reload_weapon = false;
-			ent->client->weaponstate = WEAPON_RELOADING;
-			
-			if (ent->client->pers.inventory[ent->client->ammo_index] < MAX_PISTOL_ROUNDS)
-			{
-				rounds = ent->client->pers.inventory[ent->client->ammo_index];
-			}
-			else 
-				rounds = MAX_PISTOL_ROUNDS;
+			ent->client->ps.gunframe++;
 
-			ent->client->pers.weapon_clip[ent->client->clip_index] = rounds;
-			ent->client->pers.inventory[ent->client->ammo_index] -= rounds;
-			ent->client->ps.gunframe++;	
-			if (ent->client->pers.pistol_mods & WEAPON_MOD_RELOAD)
-				;//gi.dprintf ("need fast reload sound\n");
-			else
-				gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/clip_out.wav"), 1, ATTN_NORM, 0);
-
-			if (! ent->client->pers.weapon_clip[ent->client->clip_index])
+			if (!ent->client->pers.inventory[ent->client->ammo_index])
 			{
 				if (level.time >= ent->pain_debounce_time)
 				{
@@ -1971,6 +1911,11 @@ void Weapon_SPistol_Fire (edict_t *ent)
 					ent->pain_debounce_time = level.time + 1;
 				}
 				NoAmmoWeaponChange (ent);
+			}
+			else
+			{
+				ent->client->reload_weapon = true;
+				ent->client->ps.gunframe = 50;
 			}
 		}
 		else
@@ -1997,6 +1942,9 @@ void Weapon_SPistol (edict_t *ent)
 
 // gi.dprintf ("silencer shots left: %d\n", ent->client->pers.silencer_shots);
 
+	if (!ent->client->pers.weapon_clip[ent->client->clip_index] && ent->client->pers.inventory[ent->client->ammo_index])
+		ent->client->reload_weapon = true;
+
 	if (ent->client->ps.gunframe < 22)
 	{
 		ent->client->ps.model_parts[PART_BODY].invisible_objects = 0;
@@ -2004,7 +1952,7 @@ void Weapon_SPistol (edict_t *ent)
 	else if (ent->client->weaponstate == WEAPON_RELOADING_SPISTOL && ent->client->ps.gunframe < 40)
 	{
 		if (ent->client->ps.gunframe < 39)
-		ent->client->ps.model_parts[PART_GUN].invisible_objects = 0;
+			ent->client->ps.model_parts[PART_GUN].invisible_objects = 0;
 		else
 			ent->client->ps.model_parts[PART_GUN].invisible_objects = (1<<0 | 1<<1);
 
@@ -2063,37 +2011,24 @@ void Weapon_SPistol (edict_t *ent)
 			ent->client->reload_weapon = false;
 		}
 	}
-	else if (!ent->client->pers.weapon_clip[ent->client->clip_index] && ent->client->pers.inventory[ent->client->ammo_index])
-	{
-		
-		if (ent->client->ps.gunframe >= 50 && ent->client->ps.gunframe <= 65)
-		{
-			ent->client->reload_weapon = false;
-			ent->client->ps.gunframe = 25;
-			ent->client->weaponstate = WEAPON_RELOADING_SPISTOL;
-
-			if (ent->client->pers.inventory[ent->client->ammo_index] < MAX_PISTOL_ROUNDS)
-			{
-				rounds = ent->client->pers.inventory[ent->client->ammo_index];
-			}
-			else 
-				rounds = MAX_PISTOL_ROUNDS;
-
-			ent->client->pers.weapon_clip[ent->client->clip_index] = rounds;
-			ent->client->pers.inventory[ent->client->ammo_index] -= rounds;
-		}
-	}
 
 	if (ent->client->pers.pistol_mods & WEAPON_MOD_DAMAGE)
 		ent->client->ps.gunindex = gi.modelindex("models/weapons/silencer_mdx/magnum.mdx");
 			
 
 	Weapon_Generic (ent, 20, 49, 65, 75, pause_frames, fire_frames, Weapon_SPistol_Fire);
-		
+
+	if (!ent->client->pers.weapon || ent->client->pers.weapon->weaponthink != Weapon_SPistol)
+		return;
+
 	if (ent->client->ps.gunframe == 1)
 		gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/silencerattatch.wav"), 1, ATTN_NORM, 0);
 	
-	
+	if (ent->client->ps.gunframe == 26)
+		gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/clip_out.wav"), 1, ATTN_NORM, 0);
+
+	if (ent->client->ps.gunframe == 36)
+		gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/pistol/clip_in.wav"), 1, ATTN_NORM, 0);
 }
 
 
@@ -2200,7 +2135,7 @@ void Tommygun_Fire (edict_t *ent)
 	}
 
 	if (!deathmatch_value)	// uses up bandwidth
-    Eject_Tommy_Shell(ent);
+		Eject_Tommy_Shell(ent);
 }
 
 void Weapon_Tommygun (edict_t *ent)
@@ -2378,11 +2313,9 @@ void FlameThrower_Fire (edict_t *ent)
 void Weapon_FlameThrower (edict_t *ent)
 {
 	static int	pause_frames[]	= {18, 24, 0};
-
 	static int	fire_frames[]	= {6, 7, 8, 9, 10, 11, 12, 13};
 
-		Weapon_Generic (ent, 5, 13, 25, 31, pause_frames, fire_frames, FlameThrower_Fire);
-	
+	Weapon_Generic (ent, 5, 13, 25, 31, pause_frames, fire_frames, FlameThrower_Fire);
 }
 
 
@@ -2423,7 +2356,7 @@ void shotgun_fire (edict_t *ent)
 	}
 
 	VectorScale (forward, -2, ent->client->kick_origin);
-	
+
 	// send muzzle flash
 	gi.WriteByte (svc_muzzleflash);
 	gi.WriteShort (ent-g_edicts);
@@ -2485,7 +2418,7 @@ void Weapon_Shotgun (edict_t *ent)
 	static int	fire_frames[]	= {6, 16, 0};
 	static int  kick_frames[]   = {-12, -9, -6, -4, -1};
 
-	if ((ent->client->ps.gunframe >= 6) & (ent->client->ps.gunframe <= 9))
+	if ((ent->client->ps.gunframe >= 6) && (ent->client->ps.gunframe <= 9))
 	{
 		ent->client->kick_angles[0] = kick_frames[ent->client->ps.gunframe-6];
 	}
@@ -2553,7 +2486,7 @@ void Weapon_Shotgun (edict_t *ent)
 		}
 	}
 	else if (!ent->client->pers.weapon_clip[ent->client->clip_index] && ent->client->weaponstate != WEAPON_DROPPING
-		&& !ent->client->buttons & BUTTON_ATTACK)
+		&& !(ent->client->buttons & BUTTON_ATTACK))
 	{
 		ent->client->reload_weapon = true;
 		ent->client->weaponstate = WEAPON_RELOAD_CYCLE;
@@ -2638,7 +2571,7 @@ void weapon_barmachinegun_fire (edict_t *ent)
 	// send muzzle flash
 	gi.WriteByte (svc_muzzleflash);
 	gi.WriteShort (ent-g_edicts);
-	if (ent->client->ps.gunframe == 5)
+	if (ent->client->ps.gunframe == 4)
 		gi.WriteByte (MZ_BARMACHINEGUN | is_silenced);
 	else
 		gi.WriteByte (MZ_BARMACHINEGUN2 | is_silenced);
@@ -2660,28 +2593,28 @@ void weapon_barmachinegun_fire (edict_t *ent)
 		}
 		
 	}
-    Eject_Tommy_Shell(ent);
+	Eject_Tommy_Shell(ent);
 }
 
 void barmachinegun_fire (edict_t *ent)
 {
 
 
-	if ((ent->client->ps.gunframe == 19)/*  && !(ent->client->buttons & BUTTON_ATTACK)*/)
+	if ((ent->client->ps.gunframe == 18)/*  && !(ent->client->buttons & BUTTON_ATTACK)*/)
 	{
 		ent->client->ps.gunframe = 43;
 		return;
 	}
-	else if (ent->client->ps.gunframe == 12)
+	else if (ent->client->ps.gunframe == 11)
 	{
 		if (ent->client->pers.pistol_mods & WEAPON_MOD_COOLING_JACKET)
 		{
 			ent->client->ps.gunframe = 43;
 		}
 	}
-	else if (ent->client->ps.gunframe == 5 
-			|| ent->client->ps.gunframe == 7 
-			|| ent->client->ps.gunframe == 9)
+	else if (ent->client->ps.gunframe == 4 
+			|| ent->client->ps.gunframe == 6 
+			|| ent->client->ps.gunframe == 8)
 	{
 		weapon_barmachinegun_fire (ent);
 	
@@ -2712,7 +2645,7 @@ void barmachinegun_fire (edict_t *ent)
 void Weapon_Barmachinegun (edict_t *ent)
 {
 	static int	pause_frames[]	= {0, 0};
-	static int	fire_frames[]	= {5, 6, 7, 8, 9, 12, 19, 0};
+	static int	fire_frames[]	= {4, 6, 8, 11, 18, 0};
 	int			rounds;
 	
 	if (ent->client->pers.inventory[ent->client->ammo_index] == 0 && ent->client->pers.weapon_clip[ent->client->clip_index] == 0
@@ -2773,7 +2706,7 @@ void Weapon_Barmachinegun (edict_t *ent)
 	}
 
 	
-	Weapon_Generic (ent, 4, 42, 53, 59, pause_frames, fire_frames, barmachinegun_fire);
+	Weapon_Generic (ent, 3, 42, 53, 59, pause_frames, fire_frames, barmachinegun_fire);
 
  	// gi.dprintf ("Frame: %d\n", ent->client->ps.gunframe);
 }
@@ -2925,14 +2858,14 @@ void Weapon_GrenadeLauncher (edict_t *ent)
 
 	if (ent->client->pers.inventory[ent->client->ammo_index] == 0 && ent->client->pers.weapon_clip[ent->client->clip_index] == 0
 		&& ent->client->weaponstate != WEAPON_DROPPING) 
-			{
-				if (level.time >= ent->pain_debounce_time)
-				{
-					gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/noammo.wav"), 1, ATTN_NORM, 0);
-					ent->pain_debounce_time = level.time + 1;
-				}
-				NoAmmoWeaponChange (ent);
-			}
+	{
+		if (level.time >= ent->pain_debounce_time)
+		{
+			gi.sound(ent, CHAN_AUTO, gi.soundindex("weapons/noammo.wav"), 1, ATTN_NORM, 0);
+			ent->pain_debounce_time = level.time + 1;
+		}
+		NoAmmoWeaponChange (ent);
+	}
 	else if (ent->client->reload_weapon)
 	{
 		if (ent->client->ps.gunframe >= 33 && ent->client->ps.gunframe <= 40)
@@ -2981,6 +2914,9 @@ void Weapon_GrenadeLauncher (edict_t *ent)
 	}
 
 	Weapon_Generic (ent, 4, 32, 40, 45, pause_frames, fire_frames, Weapon_GrenadeLauncher_Fire);
+
+	if (!ent->client->pers.weapon || ent->client->pers.weapon->weaponthink != Weapon_GrenadeLauncher)
+		return;
 
 	if (ent->client->ps.gunframe >= 17 && ent->client->ps.gunframe <= 32)
 	{
@@ -3147,7 +3083,11 @@ void Weapon_RocketLauncher (edict_t *ent)
 		}
 	}
 	
-	Weapon_Generic (ent, 5, 29, 41, 47, pause_frames, fire_frames, Weapon_RocketLauncher_Fire);
+	// use railgun in instagib mode
+	if (dm_realmode->value == 3)
+		Weapon_Generic (ent, 5, 31, 41, 47, pause_frames, fire_frames, Weapon_Railgun_Fire);
+	else
+		Weapon_Generic (ent, 5, 29, 41, 47, pause_frames, fire_frames, Weapon_RocketLauncher_Fire);
 
 	/*
 	if (ent->client->ps.gunframe >= 14 && ent->client->ps.gunframe <= 29)

@@ -7,37 +7,34 @@ static const char *gameheader[] =
 	NULL
 };
 
+static const char *weapnames[9] = { "Pipe", "Pist", "Shot", "Tomm", "HMG", "GL", "RL", "Flam", "Lasr" };
+
 int GetGameModeMessage(char *entry, int yofs)
 {
-	const char *p;
+	const char *weapons, *teams, *p;
 
+	if (dm_realmode->value == 3)
+		weapons = "Instagib";
+	else if (dm_realmode->value == 2)
+		weapons = "Rocket";
+	else if (dm_realmode->value)
+		weapons = "Realmode";
+	else
+		weapons = "";
 	if ((int)teamplay->value == 1)
-	{
-		if (dm_realmode->value == 2)
-			p = "This server is running Rocket Bagman";
-		else if (dm_realmode->value)
-			p = "This server is running Realmode Bagman";
-		else
-			p = "This server is running Bagman";
-	}
-	else if ((int)teamplay->value == 4)
-	{
-		if (dm_realmode->value == 2)
-			p = "This server is running Rocket Team Deathmatch";
-		else if (dm_realmode->value)
-			p = "This server is running Realmode Team Deathmatch";
-		else
-			p = "This server is running Team Deathmatch";
-	}
+		teams = "Bagman";
+	else if ((int)teamplay->value == TM_GANGBANG)
+		teams = "Team Deathmatch";
 	else
 	{
-		if (dm_realmode->value == 2)
-			p = "This server is running Rocket Deathmatch";
-		else if (dm_realmode->value)
-			p = "This server is running Realmode Deathmatch";
-		else
-			p = "This server is running Standard Deathmatch";
+		teams = "Deathmatch";
+		if (!weapons[0])
+			weapons = "Standard";
 	}
+	if (weapons[0])
+		p = va("This server is running %s %s", weapons, teams);
+	else
+		p = va("This server is running %s", teams);
 	sprintf (entry, "xm %i yv %i dmstr 874 \"%s\" ",
 		-5*strlen(p), yofs + -60-49, p);
 	yofs += 20;
@@ -82,35 +79,39 @@ int GetGameModeMessage(char *entry, int yofs)
 
 void GetChaseMessage(edict_t *ent, char *entry)
 {
-	entry[0]=0;
-	if (level.modeset==MATCH && no_spec->value && !ent->client->pers.admin && !ent->client->pers.rconx[0])
+	entry[0] = 0;
+	if (ent->client->pers.spectator != SPECTATING)
 	{
-		sprintf (entry, 
-			"xm %i yb -50 dmstr 773 \"Spectating is disabled\" ",
-			-5*22);
+		if (ent->deadflag && ent->client->respawn_time < level.time)
+			strcpy(entry, "xm -105 yb -50 dmstr 773 \"press FIRE to respawn\" ");
 	}
 	else if (!ent->client->chase_target)
 	{
-		sprintf (entry, 
-			"xm %i yb -50 dmstr 773 \"[hit ACTIVATE to chase]\" ",
-			-5*23);
+		if (level.modeset == MATCH && no_spec->value && !ent->client->pers.admin && !ent->client->pers.rconx[0])
+			strcpy(entry, "xm -110 yb -50 dmstr 773 \"spectating is disabled\" ");
+		else if (!teamplay->value)
+			strcpy(entry, "xm -165 yb -64 dmstr 773 \"hit a weapon key to join the game\" xm -105 yb -40 dmstr 773 \"hit ACTIVATE to chase\" ");
+		else
+			strcpy(entry, "xm -105 yb -50 dmstr 773 \"hit ACTIVATE to chase\" ");
 	}
-	else if (ent->client->chase_target->client)
+	else
 	{
-		if(ent->client->chasemode == FREE_CHASE)
-			sprintf(entry, "xm -180 yb -68 dmstr 773 \"Chasing %s in Freelook Mode\" xm -260 yb -40 dmstr 552 \".. [ and ] cycles, JUMP changes mode, ACTIVATE quits ..\" ",
+		if (ent->client->chase_mode == EYECAM_CHASE)
+		{
+			cvar_t *sv_antilagspec;
+			sprintf(entry, sv_antilag && sv_antilag->value && (sv_antilagspec = gi.cvar("sv_antilagspec", NULL, 0)) && sv_antilagspec->value ?
+				"xm -190 yb -64 dmstr 773 \"chasing %s in antilag eyecam mode\" xm -225 yb -40 dmstr 552 \"[ and ] cycles, JUMP changes mode, ACTIVATE quits\" " :
+				"xm -150 yb -64 dmstr 773 \"chasing %s in eyecam mode\" xm -225 yb -40 dmstr 552 \"[ and ] cycles, JUMP changes mode, ACTIVATE quits\" ",
 				ent->client->chase_target->client->pers.netname);
-		else if(ent->client->chasemode == EYECAM_CHASE)
-			sprintf(entry, "xm -180 yb -68 dmstr 773 \"Chasing %s in Eyecam Mode\" xm -260 yb -40 dmstr 552 \".. [ and ] cycles, JUMP changes mode, ACTIVATE quits ..\" ",
+		}
+		else if (ent->client->chase_mode == LOCKED_CHASE)
+			sprintf(entry, "xm -150 yb -64 dmstr 773 \"chasing %s in locked mode\" xm -225 yb -40 dmstr 552 \"[ and ] cycles, JUMP changes mode, ACTIVATE quits\" ",
 				ent->client->chase_target->client->pers.netname);
-		else //if(ent->client->chasemode == LOCKED_CHASE)
-			sprintf(entry, "xm -170 yb -68 dmstr 773 \"Chasing %s in Locked Mode\" xm -260 yb -40 dmstr 552 \".. [ and ] cycles, JUMP changes mode, ACTIVATE quits ..\" ",
+		else //if (ent->client->chase_mode == FREE_CHASE)
+			sprintf(entry, "xm -160 yb -64 dmstr 773 \"chasing %s in freelook mode\" xm -225 yb -40 dmstr 552 \"[ and ] cycles, JUMP changes mode, ACTIVATE quits\" ",
 				ent->client->chase_target->client->pers.netname);
 	}
 }
-
-static const char *weapnames[8] = { "Pipe", "Pist", "Shot", "Tomm", "HMG", "GL", "RL", "Flam" };
-
 
 /*
 ======================================================================
@@ -128,7 +129,7 @@ void MoveClientToIntermission (edict_t *ent)
 		ent->client->showscores = SCOREBOARD;
 	else
 		ent->client->showscores = SCORE_MAP_VOTE;
-	ent->client->resp.scoreboard_frame = 0;
+	ent->client->resp.scoreboard_time = 0;
 
 	VectorCopy (level.intermission_origin, ent->s.origin);
 	ent->client->ps.pmove.origin[0] = level.intermission_origin[0]*8;
@@ -136,9 +137,12 @@ void MoveClientToIntermission (edict_t *ent)
 	ent->client->ps.pmove.origin[2] = level.intermission_origin[2]*8;
 	VectorCopy (level.intermission_angle, ent->client->ps.viewangles);
 	ent->client->ps.pmove.pm_type = PM_FREEZE;
+	ent->client->ps.pmove.pm_flags = 0;
 	ent->client->ps.gunindex = 0;
 	ent->client->ps.blend[3] = 0;
 	ent->client->ps.rdflags &= ~RDF_UNDERWATER;
+	VectorClear(ent->client->ps.viewoffset);
+	ent->client->camera_switch = true;
 
 	// clean up powerup info
 	ent->client->quad_framenum = 0;
@@ -152,17 +156,13 @@ void MoveClientToIntermission (edict_t *ent)
 	ent->client->quadfire_framenum = 0;
 	
 	ent->viewheight = 0;
-	ent->s.modelindex = 0;
-//	ent->s.modelindex2 = 0;
-//	ent->s.modelindex3 = 0;
-	ent->s.effects = 0;
-	ent->s.sound = 0;
 	ent->solid = SOLID_NOT;
+	ent->svflags = SVF_NOCLIENT;
 
-	ent->client->chase_target = 0;
-	VectorClear (ent->client->ps.viewoffset);
+	ent->client->chase_target = NULL;
 	ent->client->newweapon = ent->client->pers.weapon = NULL;
 	ChangeWeapon (ent);
+	Think_FlashLight(ent);
 }
 
 void BeginIntermission (edict_t *targ)
@@ -211,8 +211,6 @@ void BeginIntermission (edict_t *targ)
 		}
 	}
 
-	level.exitintermission = 0;
-
 	// find an intermission spot
 	ent = G_Find (NULL, FOFS(classname), "info_player_intermission");
 	if (!ent)
@@ -254,9 +252,10 @@ void BeginIntermission (edict_t *targ)
 	// play a music clip
 	gi.WriteByte(svc_stufftext);
 //	gi.WriteString(va("play world/cypress%i.wav\n", 2+(rand()%4)));
-	gi.WriteString("play world/cypress2.wav\n");
+	gi.WriteString("play world/cypress2\n");
 	gi.multicast(vec3_origin, MULTICAST_ALL);
 }
+
 //===================================================================
 //
 // Papa - The following are the various scoreboards that I use 
@@ -301,7 +300,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 		if (!player->inuse || player->client->pers.spectator != SPECTATING)
 			continue;
 
-		if (curtime - player->client->pers.lastpacket >= 5000)
+		if (player->client->pers.nocontact >= 5)
 			tag = "666";
 		else if (player->client->pers.rconx[0])
 			tag = "096";
@@ -315,11 +314,10 @@ void SpectatorScoreboardMessage (edict_t *ent)
 		Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%-13s %4i\" ",
 			-60+k*17, tag, player->client->pers.netname, player->client->ping);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
-		{
-			strcpy (string + stringlength, entry);
-			stringlength += j;
-		}
+		if (stringlength + j >= 1024)
+			break;
+		strcpy (string + stringlength, entry);
+		stringlength += j;
 		k++;
 	}
 
@@ -329,7 +327,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 	for (i=0 ; i<maxclients->value ; i++)
 	{
 		player = g_edicts + 1 + i;
-		if (player->inuse || !player->client || !player->client->pers.connected || !(kpded2 || curtime - player->client->pers.lastpacket < 120000))
+		if (player->inuse || !player->client || player->client->pers.team || !player->client->pers.connected || !(kpded2 || player->client->pers.nocontact < 120))
 			continue;
 
 		tag = "666";
@@ -337,17 +335,16 @@ void SpectatorScoreboardMessage (edict_t *ent)
 		Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%-13s CNCT\" ",
 			-60+k*17, tag, player->client->pers.netname);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
-		{
-			strcpy (string + stringlength, entry);
-			stringlength += j;
-		}
+		if (stringlength + j >= 1024)
+			break;
+		strcpy (string + stringlength, entry);
+		stringlength += j;
 		k++;
 	}
 
 	if (level.modeset == ENDGAMEVOTE)
 	{
-		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the vote menu]\" ";
+		static const char *votenote = "xm -230 yb -40 dmstr 552 \"hit your scoreboard key (f1) for the vote menu\" ";
 		j = strlen(votenote);
 		if (stringlength + j < 1024)
 		{
@@ -356,11 +353,11 @@ void SpectatorScoreboardMessage (edict_t *ent)
 		}
 	}
 
-	if (ent->client->pers.spectator == SPECTATING && (level.modeset == PUBLIC || level.modeset == MATCH))
+	if (level.modeset == PUBLIC || level.modeset == MATCH)
 	{
-		GetChaseMessage(ent,entry);
+		GetChaseMessage(ent, entry);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (j && stringlength + j < 1024)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -371,17 +368,13 @@ void SpectatorScoreboardMessage (edict_t *ent)
 	gi.WriteString (string);
 }
 
-//===================================================================
-//===================================================================
-//===================================================================
-
 void VoteMapScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
-	char	temp[32];
+	char	temp[64];
 	char	string[1400];
 	int		stringlength;
-	int		i, j;
+	int		i, j, w;
 	int		yofs;
 	int		count[9];
 	edict_t *player;
@@ -407,79 +400,176 @@ void VoteMapScoreboardMessage (edict_t *ent)
 
 	string[0] = 0;
 	stringlength = 0;
-	yofs = 0;
+	yofs = -60-49;
+	if (ent->client->pers.screenwidth >= 1152)
+		yofs -= 40;
+
+	Com_sprintf (entry, sizeof(entry),"pica 100 xm %i ", -5*41); // set alpha to 100% for map pics
+	j = strlen(entry);
+	strcpy (string + stringlength, entry);
+	stringlength += j;
 
 	for (i=0; selectheader[i]; i++)
 	{
-		Com_sprintf (entry, sizeof(entry),"xm %i yv %i dmstr 863 \"%s\" ",
-			-5*41, yofs + -60-49, selectheader[i] );
+		Com_sprintf (entry, sizeof(entry),"yv %i dmstr 863 \"%s\" ",
+			yofs, selectheader[i] );
 		j = strlen(entry);
 		strcpy (string + stringlength, entry);
 		stringlength += j;
 		yofs += 20;
 	}
-	yofs += 10;
 
 	memset (&count, 0, sizeof(count));
 	for_each_player(player,i)
 	{
 		count[player->client->mapvote]++;
 	}
-	if (ent->client->mapvote == 0)
-		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 999 \"-->      %d players have not voted\" ",
-				-5*40, yofs + -60-49, count[0]);
+
+	// if the screen is wide enough, show all map pics
+	if (ent->client->pers.screenwidth >= 1152)
+	{
+		yofs += 30;
+
+		w = (ent->client->pers.screenwidth - 200) / 4;
+		if (w > 270)
+			w = 270;
+
+		for (i=0; i < 8; i++)
+		{
+			int n = (i & 1 ? 5 : 1) + i / 2;
+			if (n > num_vote_set)
+				continue;
+			if (!(i & 1))
+			{
+				Com_sprintf (entry, sizeof(entry), "xm %i ", ((i / 2) - 2) * w + (w - 192) / 2);
+				j = strlen(entry);
+				strcpy (string + stringlength, entry);
+				stringlength += j;
+			}
+			if (map_voting_size)
+			{
+				if (mapsize[vote_set[n]] > 2)
+					strcpy(temp, "L");
+				else if (mapsize[vote_set[n]] > 1)
+					strcpy(temp, "M");
+				else if (mapsize[vote_set[n]] > 0)
+					strcpy(temp, "S");
+				else
+					strcpy(temp, " ");
+				if (count[n])
+					sprintf(temp + 1, "  %d %s", count[n], count[n] == 1 ? "vote" : "votes");
+			}
+			else if (count[n])
+				sprintf(temp, "%d %s", count[n], count[n] == 1 ? "vote" : "votes");
+			else
+				temp[0] = 0;
+			if (vote_winner && n != vote_winner)
+			{
+				char *col = (ent->client->mapvote == n ? "770" : "777");
+				Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" yv %i dmstr %s \"%s\" ",
+					yofs + (i & 1 ? 190 : 0), col, n, maplist[vote_set[n]],
+					yofs + (i & 1 ? 190 : 0) + 19, col, temp);
+			}
+			else
+			{
+				char *col = (ent->client->mapvote == n ? "990" : "999");
+				Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%d. %s\" yv %i dmstr %s \"%s\" yv %i picn %s ",
+					yofs + (i & 1 ? 190 : 0), col, n, maplist[vote_set[n]],
+					yofs + (i & 1 ? 190 : 0) + 19, col, temp,
+					yofs + (i & 1 ? 190 : 0) + 39, vote_nopic[n] ? "mm/nopic" : maplist[vote_set[n]]);
+			}
+			j = strlen(entry);
+			strcpy (string + stringlength, entry);
+			stringlength += j;
+		}
+
+		if (count[0])
+		{
+			if (ent->client->mapvote == 0)
+				Com_sprintf(entry, sizeof(entry), "xm %i yv %i dmstr 990 \"You have not voted\" ",
+					-5 * 18, yofs + 380);
+			else
+				Com_sprintf(entry, sizeof(entry), "xm %i yv %i dmstr 777 \"%d players have not voted\" ",
+					-5 * 24, yofs + 380, count[0]);
+			j = strlen(entry);
+			if (stringlength + j < 1024)
+			{
+				strcpy (string + stringlength, entry);
+				stringlength += j;
+			}
+		}
+	}
 	else
-		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 777 \"         %d players have not voted\" ",
-				-5*40, yofs + -60-49, count[0]);
-	j = strlen(entry);
-	if (stringlength + j < 1024)
 	{
-		strcpy (string + stringlength, entry);
-		stringlength += j;
-	}
-	yofs += 30;
+		yofs += 10;
 
-	for (i=1; i <= num_vote_set; i++)
-	{
-		if (count[i] == 1)
-			strcpy (temp, "1 Vote  -");
-		else
-			Com_sprintf (temp, sizeof(temp), "%d Votes -",count[i]);
-		if (ent->client->mapvote == i)
-			Com_sprintf (entry, sizeof(entry), "yv %i dmstr 999 \"--> %s %s %s\" ",
-					yofs + -60-49, basechoice[i-1],temp,maplist[vote_set[i]]);
-		else
-			Com_sprintf (entry, sizeof(entry), "yv %i dmstr 777 \"    %s %s %s\" ",
-					yofs + -60-49, basechoice[i-1],temp,maplist[vote_set[i]]);
-		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (count[0])
 		{
+			if (ent->client->mapvote == 0)
+				Com_sprintf(entry, sizeof(entry), "yv %i dmstr %s \"-->      %d players have not voted\" ",
+					yofs, vote_winner ? "770" : "990", count[0]);
+			else
+				Com_sprintf(entry, sizeof(entry), "yv %i dmstr 777 \"         %d players have not voted\" ",
+					yofs, count[0]);
+			j = strlen(entry);
+			strcpy(string + stringlength, entry);
+			stringlength += j;
+		}
+
+		yofs += 30;
+
+		for (i=1; i <= num_vote_set; i++)
+		{
+			strcpy(temp, maplist[vote_set[i]]);
+			if (map_voting_size)
+			{
+				if (mapsize[vote_set[i]] > 2)
+					strcat(temp, " (L)");
+				else if (mapsize[vote_set[i]] > 1)
+					strcat(temp, " (M)");
+				else if (mapsize[vote_set[i]] > 0)
+					strcat(temp, " (S)");
+			}
+			if (ent->client->mapvote == i)
+				Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"--> %s %d %s - %s\" ",
+					yofs, vote_winner && i != vote_winner ? "770" : "990", basechoice[i-1], count[i], count[i] == 1 ? "vote " : "votes", temp);
+			else
+				Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"    %s %d %s - %s\" ",
+					yofs, vote_winner && i != vote_winner ? "777" : "999", basechoice[i-1], count[i], count[i] == 1 ? "vote " : "votes", temp);
+			j = strlen(entry);
+			strcpy (string + stringlength, entry);
+			stringlength += j;
+			yofs += 20;
+		}
+
+		if (ent->client->mapvote > 0 && !vote_nopic[ent->client->mapvote])
+		{
+			yofs += 15;
+			Com_sprintf (entry, sizeof(entry),
+				"xm %i yv %i picn %s ",
+				-5*20, yofs, maplist[vote_set[ent->client->mapvote]]);
+			j = strlen(entry);
 			strcpy (string + stringlength, entry);
 			stringlength += j;
 		}
-		yofs += 20;
 	}
 
-	//if client has voted for a map, print this maps levelshot
-	if (ent->client->mapvote > 0)
+	if (atof(dm_realmode->string) < 0)
 	{
-		yofs += 15;
-		//print the pcx levelshot on screen
-		//name of pcx must be same as bsp -- pcx files must be in pics dir
-		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i picn %s ",
-			-5*20, yofs + -60-49, maplist[vote_set[ent->client->mapvote]]);
+		static const char *modes[] = { "STANDARD", "REALMODE", "ROCKETS", "INSTAGIB" };
+		Com_sprintf(entry, sizeof(entry),
+			"xm -185 yb -60 dmstr 959 \"The weapons next map will be: %s\" ",
+			modes[next_random_mode]);
 		j = strlen(entry);
 		if (stringlength + j < 1024)
 		{
-			strcpy (string + stringlength, entry);
+			strcpy(string + stringlength, entry);
 			stringlength += j;
 		}
-		//tical
 	}
 
 	{
-		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the scoreboard]\" ";
+		static const char *votenote = "xm -230 yb -40 dmstr 552 \"hit your scoreboard key (f1) for the scoreboard\" ";
 		j = strlen(votenote);
 		if (stringlength + j < 1024)
 		{
@@ -487,14 +577,9 @@ void VoteMapScoreboardMessage (edict_t *ent)
 			stringlength += j;
 		}
 	}
-
 	gi.WriteByte (svc_layout);
 	gi.WriteString (string);
 }
-
-//===================================================================
-//===================================================================
-//===================================================================
 
 void MOTDScoreboardMessage (edict_t *ent)
 {
@@ -512,7 +597,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 	if (yofs < 0 )
 		yofs = 0;
 
-	Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mmod/mascot.tga ", yofs - 75 + -60-49);
+	Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mm/mascot.tga ", yofs - 75 + -60-49);
 	j = strlen(entry);
 	strcpy (string + stringlength, entry);
 	stringlength += j;
@@ -543,7 +628,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 		{
 			Com_sprintf (entry, sizeof(entry),
 				"xm %i yv %i dmstr 953 \"%s\" ",
-				-5*strlen(MOTD[i].textline), yofs + -60-49, MOTD[i].textline );
+				-5*strlen(MOTD[i]), yofs + -60-49, MOTD[i] );
 			j = strlen(entry);
 			if (stringlength + j < 1024)
 			{
@@ -565,7 +650,7 @@ void MOTDScoreboardMessage (edict_t *ent)
 		yofs += 30;
 	}
 
-	i=GetGameModeMessage(entry, yofs);
+	i = GetGameModeMessage(entry, yofs);
 	j = strlen(entry);
 	if (stringlength + j < 1024)
 	{
@@ -609,10 +694,6 @@ void MOTDScoreboardMessage (edict_t *ent)
 	gi.WriteString (string);
 }
 
-//===================================================================
-//===================================================================
-//===================================================================
-
 void RejoinScoreboardMessage (edict_t *ent)
 {
 	char	entry[1024];
@@ -638,7 +719,7 @@ void RejoinScoreboardMessage (edict_t *ent)
 	stringlength = 0;
 	yofs = 100;
 
-	Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mmod/mascot.tga ", yofs - 75 + -60-49);
+	Com_sprintf (entry, sizeof(entry), "xm 65 yv %i picn /pics/mm/mascot.tga ", yofs - 75 + -60-49);
 	j = strlen(entry);
 	strcpy (string + stringlength, entry);
 	stringlength += j;
@@ -669,8 +750,6 @@ void RejoinScoreboardMessage (edict_t *ent)
 			"xm %i yv %i dmstr 999 \"%s\" ",
 			-5*strlen(rejoinheader[i]), yofs + -60-49, rejoinheader[i] );
 		j = strlen(entry);
-		if (stringlength + j > 1024)
-			break;
 		strcpy (string + stringlength, entry);
 		stringlength += j;
 		yofs += 20;
@@ -679,14 +758,11 @@ void RejoinScoreboardMessage (edict_t *ent)
 
 	for (i=0; choices[i]; i++)
 	{
-		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 999 \"    %s\" ",
-			-5*15, yofs + -60-49, choices[i]);
+		Com_sprintf (entry, sizeof(entry), "xm %i yv %i dmstr 999 \"%s\" ",
+			-5*7, yofs + -60-49, choices[i]);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
-		{
-			strcpy (string + stringlength, entry);
-			stringlength += j;
-		}
+		strcpy (string + stringlength, entry);
+		stringlength += j;
 		yofs += 20;
 	}
 
@@ -706,9 +782,9 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 	char	string[1400];
 	int		stringlength;
 	int		i, j, k;
-	int		sorted[MAX_CLIENTS] = {0};
+	int		sorted[MAX_CLIENTS];
 	int		sortedscores[MAX_CLIENTS];
-	int		score, total, real_total;
+	int		score, total, realtotal;
 	int		x;
 	gclient_t	*cl;
 	edict_t		*cl_ent;
@@ -719,22 +795,33 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 	const char	*headerd = "NAME         ping hits deaths";
 	const char	*headera = "NAME         ping  acc   fav ";
 	const char	*headers = "NAME          acc  fav stole ";
-	int		yofs=0, avping = 0, tp = 0, tc = 0;
+	int		yofs = 0, tp;
 	int		tmax;
-	int setup = (level.modeset == PREGAME || (level.modeset == MATCHSETUP && (!level.intermissiontime || level.framenum >= level.startframe + 150)));
+	int		setup = (level.modeset == PREGAME || (level.modeset == MATCHSETUP && (!level.intermissiontime || level.modeframe >= 15 * framerate)));
 
 	if (ent->client->showscores == SCOREBOARD)
-		header = teamplay->value == 4 ? headerd : headerb;
+		header = (int)teamplay->value == TM_GANGBANG ? headerd : headerb;
 	else
-		header = teamplay->value == 4 ? headera : headers;
-
-	x = (-1*strlen(header) - 2) * 10;	// 10 pixels per char
+		header = (int)teamplay->value == TM_GANGBANG ? headera : headers;
 
 	string[0] = 0;
 	stringlength = 0;
 
 	if (!ent->client->showscores)
+	{
+		if (ent->client->message_time > level.time)
+		{
+			if ((int)teamplay->value == 1)
+				Com_sprintf (entry, sizeof(entry), "You %s $%d", ent->client->message_count < 0 ? "stole" : "deposited", abs(ent->client->message_count));
+			else if (ent->client->message_count > 1)
+				Com_sprintf (entry, sizeof(entry), "%s FRAG!", ent->client->message_count == 2 ? "DOUBLE" : ent->client->message_count == 3 ? "TRIPLE" : "MULTI");
+			else
+				Com_sprintf (entry, sizeof(entry), "You fragged %s", ent->client->message_name);
+			Com_sprintf (string, sizeof(string), "hud xm %i yv -29 dmstr 999 \"%s\" ", -5*strlen(entry), entry);
+			stringlength = strlen(string);
+		}
 		goto skipscores;
+	}
 
 	Com_sprintf (entry, sizeof(entry), "xm %i yt 5 dmstr 752 \"%s\" ", -5*strlen(level.mapname), level.mapname);
 	j = strlen(entry);
@@ -745,7 +832,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 	{
 		if (setup || level.modeset == MATCHCOUNT || (ent->client->pers.spectator == SPECTATING && level.modeset == MATCH))
 		{
-			yofs=GetGameModeMessage(entry, yofs);
+			yofs = GetGameModeMessage(entry, yofs);
 			j = strlen(entry);
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -785,34 +872,62 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 		}
 	}
 
-	tmax = (1024 - 300 - stringlength) / (ent->client->showscores == SCOREBOARD ? 24 : 48) / 2;
+	if (ent->client->pers.patched >= 3)
+	{
+		// set Y auto-increment (for all dmstr/ds/dt)
+		Com_sprintf (entry, sizeof(entry), "yi 17 ");
+		j = strlen(entry);
+		strcpy (string + stringlength, entry);
+		stringlength += j;
+	}
+
+	total = 0;
+	for (i=0 ; i<game.maxclients ; i++)
+	{
+		cl = &game.clients[i];
+		if (!cl->pers.team || !cl->pers.connected || !(kpded2 || cl->pers.nocontact < 120))
+			continue;
+		total++;
+	}
+
+	j = (ent->client->showscores == SCOREBOARD ? (setup && !level.intermissiontime ? 23 : 26) : ent->client->pers.patched >= 3 ? 34 : 48);
+	if (ent->client->pers.patched >= 3)
+		j -= 6;
+	tmax = (1024 - 310 - stringlength) / j;
+	if (tmax < total)
+		tmax /= 2;
+
+	x = -(strlen(header) + 2) * 10;	// 10 pixels per char
 
 	for (team=1; team<=2; team++)
 	{
 		// Team header
 		Com_sprintf (entry, sizeof(entry),
-			"xm %i yv %i tscore %i xm %i dmstr 677 \"%s\" teampic %i ",
-			x+14*10, yofs + -60-49, team, x, team_names[team], team );
+			"xm %i yv %i tscore %i xm %i teampic %i dmstr 677 \"%s\" ",
+			x+14*10, yofs + -60-49, team, x, team, team_names[team]);
 		j = strlen(entry);
 		strcpy (string + stringlength, entry);
 		stringlength += j;
 
 		// sort the clients by score
-		total = 0;
+		tp = total = 0;
 		for (i=0 ; i<game.maxclients ; i++)
 		{
+			cl = &game.clients[i];
 			cl_ent = g_edicts + 1 + i;
-			if (!cl_ent->inuse || game.clients[i].pers.team != team)
+			if (cl->pers.team != team || !cl->pers.connected || !(kpded2 || cl->pers.nocontact < 120))
 				continue;
 
-			if (teamplay->value==4) 
-				score = (game.clients[i].resp.score<<8) - game.clients[i].resp.deposited;
+			if (!cl_ent->inuse)
+				score = -999;
+			else if ((int)teamplay->value == TM_GANGBANG)
+				score = (cl->resp.score<<8) - cl->resp.deposited;
 			else
-				score = (game.clients[i].resp.deposited<<4) + game.clients[i].resp.score;
+				score = (cl->resp.deposited<<4) + cl->resp.score;
 
 			for (j=0 ; j<total ; j++)
 			{
-				if (score > sortedscores[j])
+				if (score > sortedscores[j] || (score == sortedscores[j] && cl_ent == ent))
 					break;
 			}
 			for (k=total ; k>j ; k--)
@@ -823,10 +938,13 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 			sorted[j] = i;
 			sortedscores[j] = score;
 			total++;
+
+			tp += cl->ping;
 		}
 
-		real_total = total;
-		if (total>tmax) total=tmax;
+		realtotal = total;
+		if (total > tmax)
+			total = tmax;
 
 		Com_sprintf (entry, sizeof(entry),
 			"yv %i dmstr 663 \"%s\" ",
@@ -835,25 +953,51 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 		strcpy (string + stringlength, entry);
 		stringlength += j;
 
+		if (ent->client->pers.patched >= 3)
+		{
+			// set Y start position for players list
+			Com_sprintf (entry, sizeof(entry), "yv %i ", yofs + -60);
+			j = strlen(entry);
+			strcpy (string + stringlength, entry);
+			stringlength += j;
+		}
+
 		for (i=0 ; i<total ; i++)
 		{
 			cl = &game.clients[sorted[i]];
 			cl_ent = g_edicts + 1 + sorted[i];
 
-			if (cl_ent == ent)
+			if (level.modeset == PREGAME && cl->resp.ready)
+				tag = "797";
+			else if (cl_ent == ent)
 				tag = "990";
-			else if (cl_ent->client->pers.rconx[0])
+			else if (cl->pers.rconx[0])
 				tag = "096";
-			else if (cl_ent->client->pers.admin > NOT_ADMIN)
+			else if (cl->pers.admin > NOT_ADMIN)
 				tag = "779";
 			else
 				tag = "999";	// fullbright
 
-			if (ent->client->showscores == SCOREBOARD)
+			if (!cl_ent->inuse)
 			{
-				Com_sprintf (entry, sizeof(entry),
-					"yv %i ds %s %i %i %i %i ",
-					yofs + -60+i*17, tag, sorted[i], cl->ping, cl->resp.score, cl->resp.deposited);
+				tag = "666";
+				if (ent->client->pers.patched >= 3)
+					Com_sprintf (entry, sizeof(entry), "dmstr %s \"%-13s  connecting\" ",
+						tag, cl->pers.netname);
+				else
+					Com_sprintf (entry, sizeof(entry), "yv %i dmstr %s \"%-13s  connecting\" ",
+						yofs + -60+i*17, tag, cl->pers.netname);
+			}
+			else if (ent->client->showscores == SCOREBOARD)
+			{
+				if (ent->client->pers.patched >= 3)
+					Com_sprintf (entry, sizeof(entry),
+						"ds %s %i %i %i %i ",
+						tag, sorted[i], cl->ping, cl->resp.score, cl->resp.deposited);
+				else
+					Com_sprintf (entry, sizeof(entry),
+						"yv %i ds %s %i %i %i %i ",
+						yofs + -60+i*17, tag, sorted[i], cl->ping, cl->resp.score, cl->resp.deposited);
 			}
 			else
 			{
@@ -864,49 +1008,64 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 					if (cl->resp.fav[j] > fc)
 					{
 						fc = cl->resp.fav[j];
-						fn = weapnames[j];
+						if (j == 1 && dm_realmode->value == 3)
+							fn = weapnames[8];
+						else
+							fn = weapnames[j];
 					}
 				}
-				if (teamplay->value == 4)
-					Com_sprintf (entry, sizeof(entry),
-						"yv %i dmstr %s \"%-13s%4i %4i  %4s\" ",
-						yofs + -60+i*17, tag, cl->pers.netname, cl->ping,
-						cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn);
+				if (ent->client->pers.patched >= 3)
+				{
+					if ((int)teamplay->value == TM_GANGBANG)
+						Com_sprintf (entry, sizeof(entry),
+							"dt %s %i \"%4i %4i  %4s\" ",
+							tag, sorted[i], cl->ping,
+							cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn);
+					else
+						Com_sprintf (entry, sizeof(entry),
+							"dt %s %i \"%4i %4s %5i\" ",
+							tag, sorted[i],
+							cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn, cl->resp.stole);
+				}
 				else
-					Com_sprintf (entry, sizeof(entry),
-						"yv %i dmstr %s \"%-13s%4i %4s %5i\" ",
-						yofs + -60+i*17, tag, cl->pers.netname,
-						cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn, cl->resp.stole);
+				{
+					if ((int)teamplay->value == TM_GANGBANG)
+						Com_sprintf (entry, sizeof(entry),
+							"yv %i dmstr %s \"%-13s%4i %4i  %4s\" ",
+							yofs + -60+i*17, tag, cl->pers.netname, cl->ping,
+							cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn);
+					else
+						Com_sprintf (entry, sizeof(entry),
+							"yv %i dmstr %s \"%-13s%4i %4s %5i\" ",
+							yofs + -60+i*17, tag, cl->pers.netname,
+							cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn, cl->resp.stole);
+				}
 			}
-			tp += cl->ping;
-			tc++;
 			j = strlen(entry);
-			if (stringlength + j > 1024)
+			if (stringlength + j >= 1024)
 				break;
 			strcpy (string + stringlength, entry);
 			stringlength += j;
 		}
 
-		if (real_total > i || (ent->client->showscores == SCOREBOARD && real_total > 1))
-		{	// show the nuber of undisplayed players
-			avping = tp / tc;
+		if (realtotal > i || (ent->client->showscores == SCOREBOARD && realtotal > 1))
+		{
 			Com_sprintf (entry, sizeof(entry),
 				ent->client->showscores == SCOREBOARD ? "yv %i dmstr 777 \"(%i players, %i avg)\" " : "yv %i dmstr 777 \"(%i players)\" ",
-				yofs + -60+i*17 + 6, real_total, avping );
+				yofs + -60+i*17 + 6, realtotal, tp / realtotal );
 			j = strlen(entry);
-			if (stringlength + j > 1024)
+			if (stringlength + j >= 1024)
 				break;
 			strcpy (string + stringlength, entry);
 			stringlength += j;
 		}
 
 		x = -8;
-		avping = tp = tc = 0;
 	}
 
 	if (level.modeset == ENDGAMEVOTE)
 	{
-		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the vote menu]\" ";
+		static const char *votenote = "xm -230 yb -40 dmstr 552 \"hit your scoreboard key (f1) for the vote menu\" ";
 		j = strlen(votenote);
 		if (stringlength + j < 1024)
 		{
@@ -914,14 +1073,27 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 			stringlength += j;
 		}
 	}
+	else if (level.modeset == PREGAME && level.pregameframes > 4 * framerate && !ent->client->pers.spectator)
+	{
+		static const char *readynote[2] = {
+			"xm -105 yb -40 dmstr 797 \"press FIRE when ready\" ",
+			"xm -25 yb -40 dmstr 797 \"ready\" "
+		};
+		j = strlen(readynote[!!ent->client->resp.ready]);
+		if (stringlength + j < 1024)
+		{
+			strcpy (string + stringlength, readynote[!!ent->client->resp.ready]);
+			stringlength += j;
+		}
+	}
 
 skipscores:
-	
-	if (ent->client->pers.spectator == SPECTATING && (level.modeset == PUBLIC || level.modeset == MATCH))
+
+	if (level.modeset == PUBLIC || level.modeset == MATCH)
 	{
-		GetChaseMessage(ent,entry);
+		GetChaseMessage(ent, entry);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (j && stringlength + j < 1024)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -945,7 +1117,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	char	string[1400];
 	int		stringlength;
 	int		i, j, k;
-	int		sorted[MAX_CLIENTS] = {0};
+	int		sorted[MAX_CLIENTS];
 	int		sortedscores[MAX_CLIENTS];
 	int		score, total, realtotal;
 	gclient_t	*cl;
@@ -957,24 +1129,51 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	stringlength = 0;
 
 	if (!ent->client->showscores)
+	{
+		if (ent->client->message_time > level.time)
+		{
+			int rank = 1;
+			int entscore = (ent->client->resp.score<<8) - ent->client->resp.deposited;
+			for (i=0 ; i<game.maxclients ; i++)
+			{
+				cl = &game.clients[i];
+				cl_ent = g_edicts + 1 + i;
+				if (!cl_ent->inuse || cl->pers.spectator == SPECTATING)
+					continue;
+				score = (cl->resp.score<<8) - cl->resp.deposited;
+				if (score > entscore)
+					rank++;
+			}
+			if (ent->client->message_count > 1)
+				Com_sprintf (entry, sizeof(entry), "%s FRAG!", ent->client->message_count == 2 ? "DOUBLE" : ent->client->message_count == 3 ? "TRIPLE" : "MULTI");
+			else
+				Com_sprintf (entry, sizeof(entry), "You fragged %s%s", ent->client->message_name, ent->client->message_bonus ? " and got a bonus hit!" : "");
+			Com_sprintf (string, sizeof(string), "hud xm %i yv -50 dmstr 999 \"%s\" ", -5*strlen(entry), entry);
+			stringlength = strlen(string);
+			if (rank <= 20)
+			{
+				Com_sprintf (entry, sizeof(entry), "%d%s place", rank, rank == 1 ? "st" : rank == 2 ? "nd" : rank == 3 ? "rd" : "th");
+				Com_sprintf (string + stringlength, sizeof(string) - stringlength, "xm %i yv -29 dmstr 888 \"%s\" ", -5*strlen(entry), entry);
+				stringlength = strlen(string);
+			}
+		}
 		goto skipscores;
-		
+	}
+
 	// sort the clients by score
 	total = 0;
 	for (i=0 ; i<game.maxclients ; i++)
 	{
+		cl = &game.clients[i];
 		cl_ent = g_edicts + 1 + i;
-		if (!cl_ent->inuse || (cl_ent->client->pers.spectator == SPECTATING && !level.intermissiontime))
+		if (!cl_ent->inuse || (cl->pers.spectator == SPECTATING && !level.intermissiontime))
 			continue;
 
-		if (fph_scoreboard)
-			score = game.clients[i].resp.time ? game.clients[i].resp.score * 36000 / game.clients[i].resp.time : 0;
-		else
-			score = (game.clients[i].resp.score<<8) - game.clients[i].resp.deposited;
+		score = (cl->resp.score<<8) - cl->resp.deposited;
 
 		for (j=0 ; j<total ; j++)
 		{
-			if (score > sortedscores[j])
+			if (score > sortedscores[j] || (score == sortedscores[j] && cl_ent == ent))
 				break;
 		}
 		for (k=total ; k>j ; k--)
@@ -995,7 +1194,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	stringlength += j;
 
 	// Send the current leader
-	if (total && game.clients[sorted[0]].resp.time)
+	if (total)
 	{
 		Com_sprintf (entry, sizeof(entry),
 			"leader %i ",
@@ -1007,16 +1206,9 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 
 	// header
 	if (ent->client->showscores == SCOREBOARD)
-	{
-		if (fph_scoreboard)
-			Com_sprintf (entry, sizeof(entry),
-				"xr %i yv %i dmstr 663 \"NAME         ping hits   fph\" ",
-				-36*10 - 10, -60+-21 );
-		else
-			Com_sprintf (entry, sizeof(entry),
-				"xr %i yv %i dmstr 663 \"NAME         ping time  hits\" ",
-				-36*10 - 10, -60+-21 );
-	}
+		Com_sprintf (entry, sizeof(entry),
+			"xr %i yv %i dmstr 663 \"NAME         ping time  hits\" ",
+			-36*10 - 10, -60+-21 );
 	else
 		Com_sprintf (entry, sizeof(entry),
 			"xr %i yv %i dmstr 663 \"NAME        deaths  acc  fav\" ",
@@ -1025,33 +1217,47 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	strcpy (string + stringlength, entry);
 	stringlength += j;
 
-	tmax = (1024 - stringlength) / 48;
-	if (total > tmax) total = tmax - 1;
+	tmax = (1024 - stringlength) / (ent->client->pers.patched >= 3 ? 28 : 48);
+	if (tmax > 21)
+		tmax = 21;
+	if (total > tmax)
+		total = tmax - 1;
+
+	if (ent->client->pers.patched >= 3)
+	{
+		// set Y start position and auto-increment for players list
+		Com_sprintf (entry, sizeof(entry), "yv -60 yi 17 ");
+		j = strlen(entry);
+		strcpy (string + stringlength, entry);
+		stringlength += j;
+	}
 
 	for (i=0 ; i<total ; i++)
 	{
 		cl = &game.clients[sorted[i]];
 		cl_ent = g_edicts + 1 + sorted[i];
 
-		if (cl_ent == ent)
+		if (level.modeset == PREGAME && cl->resp.ready)
+			tag = "797";
+		else if (cl_ent == ent)
 			tag = "990";
-		else if (cl_ent->client->pers.rconx[0])
+		else if (cl->pers.rconx[0])
 			tag = "096";
-		else if (cl_ent->client->pers.admin > NOT_ADMIN)
+		else if (cl->pers.admin > NOT_ADMIN)
 			tag = "779";
 		else
 			tag = "999";	// fullbright
 
 		if (ent->client->showscores == SCOREBOARD)
 		{
-			if (fph_scoreboard)
+			if (ent->client->pers.patched >= 3)
 				Com_sprintf (entry, sizeof(entry),
-					"yv %i ds %s %i %i %i %i ",
-					-60+i*17, tag, sorted[i], cl->ping, cl->resp.score, cl->resp.time ? cl->resp.score * 36000 / cl->resp.time : 0);
+					"ds %s %i %i %i %i ",
+					tag, sorted[i], cl->ping, cl->resp.time / (60 * framerate), cl->resp.score);
 			else
 				Com_sprintf (entry, sizeof(entry),
 					"yv %i ds %s %i %i %i %i ",
-					-60+i*17, tag, sorted[i], cl->ping, cl->resp.time/600, cl->resp.score );
+					-60 + i * 17, tag, sorted[i], cl->ping, cl->resp.time / (60 * framerate), cl->resp.score);
 		}
 		else
 		{
@@ -1062,12 +1268,20 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 				if (cl->resp.fav[j] > fc)
 				{
 					fc = cl->resp.fav[j];
-					fn = weapnames[j];
+					if (j == 1 && dm_realmode->value == 3)
+						fn = weapnames[8];
+					else
+						fn = weapnames[j];
 				}
 			}
-			Com_sprintf (entry, sizeof(entry),
-				"yv %i dmstr %s \"%-13s %4i %4i %4s\" ",
-				-60+i*17, tag, cl->pers.netname, cl->resp.deposited, cl->resp.accshot?cl->resp.acchit*1000/cl->resp.accshot:0, fn);
+			if (ent->client->pers.patched >= 3)
+				Com_sprintf (entry, sizeof(entry),
+					"dt %s %i \"%5i %4i %4s\" ",
+					tag, sorted[i], cl->resp.deposited, cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn);
+			else
+				Com_sprintf (entry, sizeof(entry),
+					"yv %i dmstr %s \"%-13s%5i %4i %4s\" ",
+					-60+i*17, tag, cl->pers.netname, cl->resp.deposited, cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn);
 		}
 		j = strlen(entry);
 		strcpy (string + stringlength, entry);
@@ -1086,7 +1300,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 
 	if (level.modeset == ENDGAMEVOTE)
 	{
-		static const char *votenote = "xm -230 yb -40 dmstr 552 \"[Hit your scoreboard key (f1) for the vote menu]\" ";
+		static const char *votenote = "xm -230 yb -40 dmstr 552 \"hit your scoreboard key (f1) for the vote menu\" ";
 		j = strlen(votenote);
 		if (stringlength + j < 1024)
 		{
@@ -1094,14 +1308,27 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 			stringlength += j;
 		}
 	}
+	else if (level.modeset == PREGAME && level.pregameframes > 4 * framerate && !ent->client->pers.spectator)
+	{
+		static const char *readynote[2] = {
+			"xm -105 yb -40 dmstr 797 \"press FIRE when ready\" ",
+			"xm -25 yb -40 dmstr 797 \"ready\" "
+		};
+		j = strlen(readynote[!!ent->client->resp.ready]);
+		if (stringlength + j < 1024)
+		{
+			strcpy (string + stringlength, readynote[!!ent->client->resp.ready]);
+			stringlength += j;
+		}
+	}
 
 skipscores:
 	
-	if (ent->client->pers.spectator == SPECTATING && (level.modeset == PUBLIC || level.modeset == MATCH))
+	if (level.modeset == PUBLIC || level.modeset == MATCH)
 	{
-		GetChaseMessage(ent,entry);
+		GetChaseMessage(ent, entry);
 		j = strlen(entry);
-		if (stringlength + j < 1024)
+		if (j && stringlength + j < 1024)
 		{
 			strcpy (string + stringlength, entry);
 			stringlength += j;
@@ -1128,24 +1355,36 @@ void DeathmatchScoreboard (edict_t *ent)
 	if (ent->client->showscores == SCORE_MAP_VOTE && level.modeset != ENDGAMEVOTE)
 		ent->client->showscores = NO_SCOREBOARD;
 
-	if (ent->client->showscores == SCORE_MOTD)
-		MOTDScoreboardMessage (ent);
-	else if (ent->client->showscores == SCORE_REJOIN)
-		RejoinScoreboardMessage (ent);
-	else if (ent->client->showscores == SPECTATORS)
-		SpectatorScoreboardMessage (ent);
-	else if (ent->client->showscores == SCORE_MAP_VOTE)
-		VoteMapScoreboardMessage(ent);
-	else if (teamplay->value)
-		GrabDaLootScoreboardMessage (ent);
+	switch (ent->client->showscores)
+	{
+		case SCORE_MOTD:
+			MOTDScoreboardMessage(ent);
+			break;
+		case SCORE_REJOIN:
+			RejoinScoreboardMessage(ent);
+			break;
+		case SPECTATORS:
+			SpectatorScoreboardMessage(ent);
+			break;
+		case SCORE_MAP_VOTE:
+			VoteMapScoreboardMessage(ent);
+			break;
+		default:
+			if (teamplay->value)
+				GrabDaLootScoreboardMessage(ent);
+			else
+				DeathmatchScoreboardMessage(ent);
+	}
+
+	gi.unicast (ent, !ent->client->resp.scoreboard_time);
+
+	// set next refresh
+	if (ent->client->showscores == NO_SCOREBOARD || ent->client->showscores == SCORE_REJOIN)
+		ent->client->resp.scoreboard_time = 1e10;
+	else if (ent->client->showscores == SCORE_MAP_VOTE && !vote_winner)
+		ent->client->resp.scoreboard_time = level.time + 1;
 	else
-		DeathmatchScoreboardMessage (ent);	
-
-	gi.unicast (ent, !ent->client->resp.scoreboard_frame);
-
-	ent->client->resp.scoreboard_frame = level.framenum;
-	if (ent->client->showscores == SCORE_REJOIN)
-		ent->client->resp.scoreboard_frame += 10000; // no need to refresh rejoin message
+		ent->client->resp.scoreboard_time = level.time + 3;
 }
 
 
@@ -1165,6 +1404,7 @@ void Cmd_Score_f (edict_t *ent)
 	edict_t	*dood;
 
 	ent->client->showinventory = false;
+	ent->client->message_time = 0;
 
 	if (ent->client->showscores == SCORE_REJOIN)
 	{
@@ -1172,52 +1412,53 @@ void Cmd_Score_f (edict_t *ent)
 		return;
 	}
 
-	if (ent->client->showscores == SCOREBOARD)
+	if (level.modeset == ENDGAMEVOTE && vote_winner)
+		return;
+
+	while (1)
 	{
-		for_each_player(dood, i)
+		ent->client->showscores++;
+		if (ent->client->showscores > SCORE_MAP_VOTE)
+			ent->client->showscores = 0;
+
+		switch (ent->client->showscores)
 		{
-			if (dood->client->pers.spectator != SPECTATING && dood->client->resp.time)
-			{
-				ent->client->showscores = SCOREBOARD2;
+			case NO_SCOREBOARD:
+				if (!level.intermissiontime && !(level.modeset == MATCH && no_spec->value && !ent->client->pers.admin && !ent->client->pers.rconx[0]))
+					goto done;
 				break;
-			}
-		}
-		if (ent->client->showscores != SCOREBOARD2) goto skipscoreboard2;
-	}
-	else if (ent->client->showscores == SCOREBOARD2)
-	{
-skipscoreboard2:
-		ent->client->showscores = NO_SCOREBOARD;
-		if (teamplay->value || !level.intermissiontime)
-		{
-			for (i=0 ; i<maxclients->value ; i++)
-			{
-				dood = g_edicts + 1 + i;
-				if (dood->client && ((dood->inuse && dood->client->pers.spectator == SPECTATING) || (!dood->inuse && dood->client->pers.connected && (kpded2 || curtime - dood->client->pers.lastpacket < 120000))))
+			case SCOREBOARD:
+				goto done;
+			case SCOREBOARD2:
+				for_each_player(dood, i)
 				{
-					ent->client->showscores = SPECTATORS;
-					break;
+					if (dood->client->pers.spectator != SPECTATING && dood->client->resp.time)
+						goto done;
 				}
-			}
+				break;
+			case SPECTATORS:
+				if (teamplay->value || !level.intermissiontime)
+				{
+					for (i=0 ; i<maxclients->value ; i++)
+					{
+						dood = g_edicts + 1 + i;
+						if (dood->client && ((dood->inuse && dood->client->pers.spectator == SPECTATING)
+							|| (!dood->inuse && !dood->client->pers.team && dood->client->pers.connected
+								&& (kpded2 || dood->client->pers.nocontact < 120))))
+							goto done;
+					}
+				}
+				break;
+			case SCORE_MAP_VOTE:
+				if (level.modeset == ENDGAMEVOTE)
+					goto done;
+				break;
 		}
 	}
-	else if (ent->client->showscores == SPECTATORS)
-		ent->client->showscores = NO_SCOREBOARD;
-	else
-		ent->client->showscores = SCOREBOARD;
 
-	if (ent->client->showscores == NO_SCOREBOARD && (level.intermissiontime
-			|| (level.modeset == MATCH && no_spec->value && !ent->client->pers.admin && !ent->client->pers.rconx[0])))
-	{
-		if (level.modeset == ENDGAMEVOTE)
-			ent->client->showscores = SCORE_MAP_VOTE;
-		else
-			ent->client->showscores = SCOREBOARD;
-	}
-
-	ent->client->resp.scoreboard_frame = 0;
+done:
+	ent->client->resp.scoreboard_time = 0;
 }
-
 
 
 /*
@@ -1234,8 +1475,6 @@ void Cmd_Help_f (edict_t *ent, int page)
 }
 
 
-//=======================================================================
-
 /*
 ===============
 G_SetStats
@@ -1245,13 +1484,22 @@ void G_SetStats (edict_t *ent)
 {
 	gitem_t		*item;
 
+	if (IsDroppedFrame(ent))
+		return;
+
+	ent->client->ps.stats[STAT_SWITCH_CAMERA] = ent->client->camera_switch;
+	ent->client->camera_switch = false;
+
 	// if chasecam, show stats of player we are following
 	if (ent->client->chase_target && ent->client->chase_target->client)
 	{
-		memcpy( ent->client->ps.stats, ent->client->chase_target->client->ps.stats, sizeof( ent->client->ps.stats ) );
-		ent->client->ps.stats[STAT_LAYOUTS] = true;
+		memcpy(ent->client->ps.stats, ent->client->chase_target->client->ps.stats, 31 * 2); // keep own STAT_SWITCH_CAMERA
+		ent->client->ps.stats[STAT_LAYOUTS] = 1;
 
-		// keep own score
+		if (ent->client->chase_mode != EYECAM_CHASE && (int)teamplay->value == 1)
+			ent->client->ps.stats[23] = 0;
+
+		// keep own score for server browsers
 		ent->client->ps.stats[STAT_FRAGS] = ent->client->resp.score;
 		ent->client->ps.stats[STAT_DEPOSITED] = ent->client->resp.deposited;
 
@@ -1277,9 +1525,7 @@ void G_SetStats (edict_t *ent)
 			  (ent->client->ps.stats[STAT_PICKUP_STRING] == CS_ITEMS+index3)))
 			ent->client->ps.stats[STAT_CASH_PICKUP] = 0;
 
-		if (ent->client->invincible_framenum > level.framenum &&
-			((ent->client->invincible_framenum - level.framenum) & 4) &&
-			ent->client->pers.spectator != SPECTATING)
+		if (ent->client->invincible_framenum > level.framenum && ent->client->pers.spectator != SPECTATING)
 		{
 			item = FindItem ("Helmet Armor Heavy");
 			ent->client->ps.stats[STAT_ARMOR1] = 2023;
@@ -1318,7 +1564,7 @@ void G_SetStats (edict_t *ent)
 	//
 	
 	// JOSEPH 28-APR-99
-	if (!ent->client->ammo_index)
+	if (!ent->client->ammo_index || dm_realmode->value == 3) // no ammo in instagib mode
 	{
 		ent->client->ps.stats[STAT_AMMO_ICON] = 0;
 		ent->client->ps.stats[STAT_AMMO] = 0;
@@ -1356,7 +1602,7 @@ void G_SetStats (edict_t *ent)
 	//
 
 	// Ridah, 26-may-99, show frag count
-	if (teamplay->value != 1)
+	if ((int)teamplay->value != 1)
 		ent->client->ps.stats[STAT_CASH] = ent->client->resp.score;
 	else	// show cash
 		ent->client->ps.stats[STAT_CASH] = ent->client->pers.currentcash;
@@ -1368,9 +1614,6 @@ void G_SetStats (edict_t *ent)
 	ent->client->ps.stats[STAT_HIDE_HUD] = 0;
 	// END JOSEPH    
 
-	ent->client->ps.stats[STAT_SWITCH_CAMERA] = 0;
-	// END JOSEPH    
-	
 	// JOSEPH 2-FEB-99
 	if (level.time > ent->client->hud_enemy_talk_time)
 	{
@@ -1466,36 +1709,37 @@ void G_SetStats (edict_t *ent)
 	}
 	// END JOSEPH
 
-
-// Papa - Here is the Timer for the hud
 	{
-		int framenum = level.framenum - level.startframe;
-		if (level.modeset == PREGAME)
-			ent->client->ps.stats[STAT_TIMER] = ((359 - framenum) / 10);
-
-		else if (level.modeset == MATCHCOUNT)
-			ent->client->ps.stats[STAT_TIMER] =	((159 - framenum) / 10);
-
-		else if (level.modeset == ENDGAME)
-			ent->client->ps.stats[STAT_TIMER] =	((209 - framenum) / 10);
-
-		else if (level.modeset == ENDGAMEVOTE)
-			ent->client->ps.stats[STAT_TIMER] =	((309 - framenum) / 10);
-
-		else if ((level.modeset == MATCH) || (level.modeset == PUBLIC) && (int)timelimit->value)
-			if (framenum > (((int)timelimit->value  * 600) - 600))  
-				ent->client->ps.stats[STAT_TIMER] = ((((int)timelimit->value * 600) + 9 - framenum) / 10);
-			else
-				ent->client->ps.stats[STAT_TIMER] = ((((int)timelimit->value * 600) - framenum) / 600);
-		else 
-			ent->client->ps.stats[STAT_TIMER] = 0;
-
-		if (ent->client->ps.stats[STAT_TIMER] < 0 )
-			ent->client->ps.stats[STAT_TIMER] = 0;
+		float time = level.modeframe * FRAMETIME;
+		int stat = 0;
+		switch (level.modeset)
+		{
+			case PREGAME:
+				stat = ceil(level.pregameframes * FRAMETIME);
+				break;
+			case MATCHCOUNT:
+				stat = 15 - (int)time;
+				break;
+			case ENDGAME:
+				stat = 20 - (int)time;
+				break;
+			case ENDGAMEVOTE:
+				stat = 30 - (int)time;
+				break;
+			case MATCH:
+			case PUBLIC:
+				if ((int)timelimit->value)
+				{
+					if (time > (int)timelimit->value * 60 - 60)
+						stat = (int)timelimit->value * 60 - (int)time;
+					else
+						stat = (int)timelimit->value - time / 60;
+				}
+				break;
+		}
+		ent->client->ps.stats[STAT_TIMER] = (stat > 0 ? stat : 0);
 	}
 	
-	// END JOSEPH
-
 	//
 	// selected item
 	//
@@ -1505,14 +1749,12 @@ void G_SetStats (edict_t *ent)
 	// layouts
 	//
 	ent->client->ps.stats[STAT_LAYOUTS] = (ent->client->pers.spectator == SPECTATING);
-
-	{
-		if (ent->client->pers.health <= 0 || level.intermissiontime
-			|| ent->client->showscores)
-			ent->client->ps.stats[STAT_LAYOUTS] |= 1;
-		if (ent->client->showinventory && ent->client->pers.health > 0)
-			ent->client->ps.stats[STAT_LAYOUTS] |= 2;
-	}
+	if (ent->client->showscores || ent->deadflag)
+		ent->client->ps.stats[STAT_LAYOUTS] = 1;
+	else if (ent->client->showinventory && ent->solid != SOLID_NOT)
+		ent->client->ps.stats[STAT_LAYOUTS] = 2;
+	else if (ent->client->message_time > level.time)
+		ent->client->ps.stats[STAT_LAYOUTS] = 1;
 
 	//
 	// frags
@@ -1529,9 +1771,7 @@ void G_SetStats (edict_t *ent)
 		for (i=0; i<2; i++)
 		{
 			ent->client->ps.stats[STAT_TEAM1_SCORE + i] = team_cash[1+i];	// set score
-
 			ent->client->ps.stats[STAT_TEAM1_FLASH + i] = 0;	// set normal
-
 			if (last_safe_withdrawal[i+1] > last_safe_deposit[i+1])
 			{
 				if (last_safe_withdrawal[i+1] > (level.time - 3.0))
@@ -1544,29 +1784,74 @@ void G_SetStats (edict_t *ent)
 			}
 		}
 
-		if (teamplay->value == 1)
+		if ((int)teamplay->value == 1)
 		{
 			// show bagged cash
 			ent->client->ps.stats[STAT_BAGCASH] = ent->client->pers.bagcash;
 			ent->client->ps.stats[23] = 0;
 			if (ent->client->pers.team)
 			{
-				vec3_t dir, start, end;
-				trace_t tr;
-				AngleVectors( ent->client->ps.viewangles, dir, NULL, NULL );
-				VectorCopy( ent->s.origin, start );
-				start[2] += ent->viewheight;
-				VectorMA( start, 4000, dir, end );
-				tr = gi.trace( start, NULL, NULL, end, ent, MASK_SHOT );
-				if (tr.fraction < 1 && tr.ent->client && ent->client->pers.team == tr.ent->client->pers.team)
-					ent->client->ps.stats[23] = tr.ent->client->pers.bagcash + tr.ent->client->pers.currentcash;
+				edict_t *best = NULL;
+				float dist, bestdist = 2048;
+				vec3_t vieworg, forward, dir;
+				edict_t	*dood;
+
+				VectorAdd(ent->s.origin, ent->client->ps.viewoffset, vieworg);
+				AngleVectors(ent->client->ps.viewangles, forward, NULL, NULL);
+				for_each_player(dood, i)
+				{
+					if (dood == ent || dood->solid == SOLID_NOT)
+						continue;
+					VectorSubtract(dood->s.origin, vieworg, dir);
+					dir[2] += (dood->maxs[2] + dood->mins[2]) / 2;
+					dist = VectorNormalize(dir) - 20;
+					if (dist > 0 && dist < bestdist && DotProduct(dir, forward) > 1 - 4 / dist && gi.inPVS(vieworg, dood->s.origin))
+					{
+						best = dood;
+						bestdist = dist;
+					}
+				}
+				if (best && ent->client->pers.team == best->client->pers.team)
+					ent->client->ps.stats[23] = best->client->pers.bagcash + best->client->pers.currentcash;
 			}
 		}
 
 		// team indicators (ifeq/bit statusbar options aren't supported by Kingpin so need to use 2 stat slots)
-		ent->client->ps.stats[24] = (ent->client->pers.team==1);
-		ent->client->ps.stats[25] = (ent->client->pers.team==2);
+		ent->client->ps.stats[24] = (ent->client->pers.team == 1);
+		ent->client->ps.stats[25] = (ent->client->pers.team == 2);
+	}
+	else
+	{
+		ent->client->ps.stats[24] = (ent->client->pers.spectator != SPECTATING);
+		if (dm_realmode->value == 3)
+			ent->client->ps.stats[25] = ent->client->resp.accshot ? ent->client->resp.acchit * 1000 / ent->client->resp.accshot : 0;
 	}
 }
 
 // JOSEPH 16-DEC-98
+
+#ifdef EXTENDED_HUD
+void SetExtendedHUD(edict_t *ent, char *string, qboolean reliable)
+{
+	int maxlen;
+
+	if (!reliable && !strcmp(string, ent->client->resp.exhud))
+		return;
+
+	// check it doesn't exceed the HUD size limit
+	maxlen = (CS_SERVER_VERSION - level.cs_statusbarex) * MAX_QPATH - 1;
+	if (strlen(string) > maxlen)
+	{
+		gi.dprintf("HUD size limit exceeded\n");
+		string[maxlen] = 0;
+	}
+
+#define svc_configstring 15
+	gi.WriteByte(svc_configstring);
+	gi.WriteShort(level.cs_statusbarex);
+	gi.WriteString(string);
+	gi.unicast(ent, reliable);
+
+	strcpy(ent->client->resp.exhud, string);
+}
+#endif

@@ -130,7 +130,7 @@ trace_t MDX_HitCheck (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3
 
 			if (bbox_cnt > (MAX_MDX_BBOX_ENTITIES))
 			{
-				gi.error ("MDX_HitCheck: too many bbox parts: %d\n", bbox_cnt);
+				gi.error ("MDX_HitCheck: too many bbox parts: %d", bbox_cnt);
 			}
 
 			if (sub_object == MAX_MODELPART_OBJECTS)

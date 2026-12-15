@@ -134,7 +134,8 @@ again:
 	voice_table[ entry ].last_played = level.time;
 
 	self->last_talk_time = level.time;
-
+	level.last_talk_time = level.time;
+/*
 // JOSEPH 2-FEB-99 
 	if (other && other->client)
 	{
@@ -142,7 +143,7 @@ again:
 		other->client->hud_enemy_talk_time = level.time + 2.0;
 	}
 	// END JOSEPH
-
+*/
 }
 
 void Voice_Specific( edict_t *self, edict_t *other, voice_table_t *voice_table, int entry )
@@ -153,7 +154,7 @@ void Voice_Specific( edict_t *self, edict_t *other, voice_table_t *voice_table, 
 
 	if (self->health <= 0)
 		return;
-
+/*
 	// JOSEPH 2-FEB-99 
 	if (other && other->client)
 	{
@@ -161,7 +162,7 @@ void Voice_Specific( edict_t *self, edict_t *other, voice_table_t *voice_table, 
 		other->client->hud_enemy_talk_time = level.time + 2.0;
 	}
 	// END JOSEPH
-	
+*/
 	if (voice_table[ entry ].filename)
 	{
 		if (!voice_table[ entry ].last_played || (voice_table[ entry ].last_played > level.time)
@@ -170,7 +171,7 @@ void Voice_Specific( edict_t *self, edict_t *other, voice_table_t *voice_table, 
 			voice_table[ entry ].soundindex = 0;
 		}
 
-		if (VectorDistance( g_edicts[1].s.origin, self->s.origin ) < 1024)
+		if (deathmatch_value || VectorDistance( g_edicts[1].s.origin, self->s.origin ) < 1024)
 		{
 			if ((other && other->client) || self->client)
 				gi.sound( self, CHAN_VOICE + CHAN_RELIABLE, (voice_table[ entry ].soundindex ? voice_table[ entry ].soundindex - 1 : (voice_table[ entry ].soundindex = 1 + gi.soundindex ( voice_table[ entry ].filename )) - 1 ), 1.0, 1, 0 );
@@ -197,6 +198,7 @@ void Voice_Specific( edict_t *self, edict_t *other, voice_table_t *voice_table, 
 	voice_table[ entry ].last_played = level.time;
 
 	self->last_talk_time = level.time;
+	level.last_talk_time = level.time;
 }
 
 // JOSEPH 13-FEB-99

@@ -17,23 +17,108 @@ Or if you would prefer to use the original Kingpin executable:
 The "mmod" directory can be renamed to something else, in which case the
 "game" setting in the server command line should also be changed.
 
+When running multiple servers on one machine, they must be put on different
+ports by adding "+set port <number>" to the command line. Port 31510 is the
+default.
 
-GeoIP setup
-===========
-Monkey Mod can display what country players connect from, using the MaxMind
-GeoIP library and database.
 
-On Windows, the geoip.dll library and geoip.dat database should be in your
-Kingpin directory. The latest GeoLite Country database (geoip.dat) can be
-downloaded from here:
+Changes from monkey mod 2.0 to monkey mod 2.1
+=============================================
+ * higher tickrates (over 10hz) for smoother movement and lower latency
+   - requires kpded2 and its "sv_fps" option
+   - only affects players with a supporting client (patch v11+), while other
+     players remain at the standard 10hz
 
-	http://dev.maxmind.com/geoip/legacy/geolite/
+ * a player will not pick up a pistol mod if they already have it
+ 
+ * specific cursing by adding a number to the character name (eg. "heilman 4")
 
-On Linux, the GeoIP library and database can be installed from the distro's
-repositories.
+ * cursing disabled when under water
 
-If you wish to disable country lookups, you can enable the "disable_geoip"
-option in comp.ini, or remove the GeoIP library and/or database.
+ * map voting menu tweaks
+   - all map pics are shown at once when resolution is at least 1152px wide
+   - placeholder image for maps without a pic
+   - result is held on screen for a second before loading the winning map
+ 
+ * "votemap" command added for map change voting, the same as "changemap" but
+   without the admin support.
+
+ * lagged out players will not respawn until their connection resumes
+
+ * a player will not respawn where they died (unless there are no other free
+   spawn points)
+
+ * respawning further from (or out of site of) an enemy is preferred in team games
+
+ * the scoreboard's average ping display includes all players on the team, not
+   only those that are shown
+
+ * fix to prevent flashlight being used by spectators
+
+ * built-in antilag removed
+   - kpded2's antilag ("sv_antilag") should be used instead, which has more
+     precise timing information for its calculations
+
+ * built-in GeoIP support replaced by kpded2's GeoIP support
+
+ * anonymous text is always disabled
+   - "disable_anon_text" comp.ini option removed/ignored
+
+ * configurable map start delay
+   - new "pregame_time" option in comp.ini
+   - can start earlier if everyone presses fire button when ready
+
+ * small/medium/large map size indication in map voting menu
+   - enabled by the "map_voting_size" option in comp.ini
+
+ * modified config files are automatically reloaded upon next map
+
+ * new deathcam view that includes the player's body and their killer
+
+ * improved next/previous weapon cycling
+
+ * patch version shown in "players" list
+
+ * instagib
+   - enabled by setting the "dm_realmode" cvar to 3
+   - the only weapons are a laser and crowbar, both with 1 hit kills
+   - new "lasercolor" command to set the laser colour (with patch)
+   - all weapon/mod pickups are removed from the map
+   - can jump by shooting laser into ground, with strength set by a new "instajump" cvar
+
+ * random weapon mode
+   - enabled by setting the "dm_realmode" cvar to -1
+   - randomly switches each map between normal/realmode/rockets/instagib
+
+ * new frag messages
+   - in standard DM: shows victim's name and player's ranking
+   - in team DM: shows victim's name 
+   - in bagman: shows deposit and steal amounts
+
+ * idle players (for over 2 minutes) are ignored in vote counting
+
+ * "admin" and "rconx_login" commands are limited to 1/second to prevent brute-forcing
+
+ * "mute" and rconx "dumpuser"/"kick"/"kickban" commands can reference a client by their number or name
+
+ * "hook" binds (from hitmen) are ignored
+
+ * fix to prevent hurting teammates by shotgunning them into the ground
+
+ * weapon stay setting applies to magnum pistol mod now too
+
+ * HMG cooler mod pickup sound clips from pawn-o-matic
+   - enabled by the "pickup_sounds" option in comp.ini
+
+ * if the next map cannot be loaded then the current map is reloaded
+
+ * minimum "idle_client" cvar setting is now 30
+
+ * "uptime" removed from serverinfo (handled by kpded2 instead)
+
+ * improved/fixed directional light sources selection
+
+ * dropped items that touch the sky/space are removed to avoid entity overload
 
 
 Changes from monkey cds 1.53 to monkey mod 2.0

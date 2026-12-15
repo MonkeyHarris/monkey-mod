@@ -47,7 +47,7 @@ extern voice_table_t f_holdposition[];
 
 //===================================================================================
 
-#define F_NUM_FIGHTING	(8+1)
+#define F_NUM_FIGHTING	(8+3)
 extern voice_table_t f_fightsounds[];
 
 #define F_NUM_SPECIFIC	4

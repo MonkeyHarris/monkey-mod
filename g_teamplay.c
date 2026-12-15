@@ -145,11 +145,12 @@ void cashspawn_think( edict_t *self )
 	// randomize the velocity a bit
 	VectorAdd( cash->velocity, tv( crandom()*self->speed*0.3, crandom()*self->speed*0.3, crandom()*self->speed*0.15 ), cash->velocity );
 
-	cash->s.renderfx2 |= RF2_NOSHADOW;
+	if (!shadows->value)
+		cash->s.renderfx2 |= RF2_NOSHADOW;
 
 	// FIXME: doh this doesn't work, need to spawn actual item's, so the HUD is updated automatically when picking up
 
-	if (!strcmp(self->type, "cashroll"))
+	if (self->type && !strcmp(self->type, "cashroll"))
 	{	// small dollar notes
 		cash->s.modelindex = gi.modelindex( "models/pu_icon/cash/tris.md2" );
 		cash->gravity = 0.1 + random()*0.5;
@@ -205,17 +206,22 @@ Spawn location for cash during "Grab da Loot" games
 void SP_dm_cashspawn( edict_t *self )
 {
 	if ((int)teamplay->value != 1)
+	{
+		G_FreeEdict(self);
 		return;
+	}
 
 	num_cash_items = 0;
 
-	if (!strcmp(self->type, "cashroll"))
+	if (self->type && !strcmp(self->type, "cashroll"))
 	{
 		self->delay = (float)g_cashspawndelay->value;
+		gi.modelindex("models/pu_icon/cash/tris.md2");
 	}
 	else	// bag, so longer delay
 	{
 		self->delay = (float)g_cashspawndelay->value * (CASH_BAG / CASH_ROLL);
+		gi.modelindex("models/pu_icon/money/money_sm.md2");
 	}
 
 	if (!self->speed)
@@ -230,47 +236,42 @@ void SP_dm_cashspawn( edict_t *self )
 
 void safebag_touch( edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 {
-	static float	last_touch_time;
-	static edict_t	*last_touch_ent;
-	static int		last_touch_count = 0;
+	static float	last_touch_time[3];
+	static edict_t	*last_touch_ent[3];
+	static int		last_touch_count[3];
 
 	if (!other->client)
 		return;
 
-	if ((level.time < last_touch_time) || (last_touch_time && (last_touch_time < (level.time - 2.0))) || (last_touch_ent && (last_touch_ent != other)))
+	if (level.time < last_touch_time[self->style] || (last_touch_time[self->style] && (last_touch_time[self->style] < (level.time - 2.0)))
+		|| (last_touch_ent[self->style] && last_touch_ent[self->style] != other))
 	{	// reset
-		last_touch_time = 0;
-		last_touch_ent = NULL;
-		last_touch_count = 0;
+		last_touch_time[self->style] = 0;
+		last_touch_ent[self->style] = NULL;
+		last_touch_count[self->style] = 0;
 	}
-	else if (last_touch_time > (level.time - 0.1))
+	else if (last_touch_time[self->style] == level.time)
 	{
 		return;
 	}
 	else
 	{
-		last_touch_count++;
-		last_touch_time = level.time;
+		last_touch_count[self->style]++;
+		last_touch_time[self->style] = level.time;
 
-		if (last_touch_count > (int)(50.0 * (1.0 + (0.5*(other->client->pers.team == self->style)))))
+		if (last_touch_count[self->style] > (int)(framerate * (other->client->pers.team == self->style ? 7.5 : 5)))
 		{
 			// let them go away on their own terms
 			T_Damage( other, other, other, vec3_origin, other->s.origin, vec3_origin, 9999, 0, 0, MOD_SAFECAMPER );
-			last_touch_count = 0;
+			last_touch_count[self->style] = 0;
+			return;
 		}
 	}
 
-	last_touch_ent = other;
+	last_touch_ent[self->style] = other;
 
-	if (other->client->pers.team == self->style)
-	{
-		if (self->timestamp > (level.time - 0.5))
-			return;
-	}
-	else if (self->timestamp > (level.time - 1.0))
+	if (other->client->pers.team != self->style && level.time < last_safe_withdrawal[self->style] + 1.0)
 		return;
-
-	self->timestamp = level.time;
 
 	// depositing, or withdrawing?
 
@@ -301,7 +302,14 @@ void safebag_touch( edict_t *self, edict_t *other, cplane_t *plane, csurface_t *
 			// let everyone know how much was deposited
 			amount = team_cash[self->style] - precash;
 			gi.bprintf( PRINT_MEDIUM, "%s deposited $%i\n", other->client->pers.netname, amount );
-			other->client->fakeThief = 0;
+			other->client->stolen = 0;
+
+			if (!other->client->showscores)
+			{
+				other->client->message_count = amount;
+				other->client->message_time = level.time + 2;
+				other->client->resp.scoreboard_time = 0;
+			}
 
 			last_safe_deposit[self->style] = level.time;
 		}
@@ -332,8 +340,15 @@ void safebag_touch( edict_t *self, edict_t *other, cplane_t *plane, csurface_t *
 			gi.positioned_sound(self->s.origin, self, CHAN_ITEM, gi.soundindex("misc/cashmatch_alarm.wav"), 1, 1, 0);
 
 			// let everyone know how much was stolen
-			other->client->fakeThief = amount = precash - team_cash[self->style];
+			other->client->stolen = amount = precash - team_cash[self->style];
 			gi.bprintf( PRINT_MEDIUM, "%s stole $%i from %s's safe!\n", other->client->pers.netname, amount, team_names[self->style] );
+
+			if (!other->client->showscores)
+			{
+				other->client->message_count = -amount;
+				other->client->message_time = level.time + 2;
+				other->client->resp.scoreboard_time = 0;
+			}
 
 			last_safe_withdrawal[self->style] = level.time;
 
@@ -429,7 +444,7 @@ Bag that holds the money in the safe.
 */
 void SP_dm_safebag( edict_t *self )
 {
-	if (!teamplay->value)
+	if ((int)teamplay->value != 1)
 	{
 		G_FreeEdict( self );
 		return;
@@ -456,6 +471,11 @@ void SP_dm_safebag( edict_t *self )
 
 	self->think = safebag_think;
 	self->nextthink = level.time + 2;
+
+	// precache sounds
+	gi.soundindex("world/pickups/cash.wav");
+	gi.soundindex("world/doors/dr1_end.wav");
+	gi.soundindex("misc/cashmatch_alarm.wav");
 }
 
 
@@ -631,6 +651,11 @@ qboolean Teamplay_ValidateJoinTeam( edict_t *self, int teamindex )
 	if ((level.modeset != MATCHSPAWN) && (level.modeset != PUBLICSPAWN))
 	{
 		gi.bprintf( PRINT_HIGH, "%s joined %s\n", self->client->pers.netname, team_names[teamindex] );
+		if (level.modeset == PREGAME || level.modeset == MATCHSETUP)
+		{
+			self->client->showscores = SCOREBOARD;
+			self->client->resp.scoreboard_time = 0;
+		}
 	}
 
 	if ((level.modeset == PUBLIC) || (level.modeset == MATCH) || (level.modeset == MATCHSPAWN) || (level.modeset == PUBLICSPAWN))
@@ -644,7 +669,7 @@ qboolean Teamplay_ValidateJoinTeam( edict_t *self, int teamindex )
 		ClientUserinfoChanged ( self, str );
 	}
 */
-		if (self->client->resp.enterframe!=level.framenum)
+		if (self->client->resp.enterframe != level.framenum)
 			PutClientInServer( self );	// find a new spawn point
 	}
 	return true;
@@ -679,11 +704,10 @@ void Teamplay_AutoJoinTeam( edict_t *self )
 void Teamplay_InitTeamplay (void)
 {
 	num_cash_items = 0;
-	memset( team_cash, 0, sizeof(int) * 3 );
-	memset( last_safe_withdrawal, 0, sizeof(float) * 3 );
-	memset( last_safe_deposit, 0, sizeof(float) * 3 );
+	memset( team_cash, 0, sizeof(team_cash) );
+	memset( last_safe_withdrawal, 0, sizeof(last_safe_withdrawal) );
+	memset( last_safe_deposit, 0, sizeof(last_safe_deposit) );
 
-	last_safe_deposit[0] = last_safe_deposit[1] = 0;
-	last_safe_withdrawal[0] = last_safe_withdrawal[1] = 0;
-	if (teamplay->value) UpdateScore();
+	if (teamplay->value)
+		UpdateScore();
 }

@@ -450,11 +450,14 @@ voice_table_t fightsounds[] =
 	{NULL, "fucker!",				"@*%$#!er!",			"actors/male/fighting/fucker.wav",		0, {0,0,0,0,0},0, 0, TT_NEGATIVE},
 
 	{NULL,"","","actors/male/ambient/conv15.wav", 0, {0,0,0,0,0},0, 0},
-	{NULL,"","","actors/male/heilman/fight4.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/male/heilman/fight2.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/male/heilman/fight4.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/male/hiredguy/fighting/fight3.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/male/hiredguy/fighting/fight4.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/male/hiredguy/fighting/fight5.wav", 0, {0,0,0,0,0},0, 0},
-	{NULL,"","","actors/male/hiredguy/fighting/fight3.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/male/jesus/fight3.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/male/moker/fight2.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/male/nicki/fight2.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/male/nicki/fight4.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/male/willy/fight4.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/male/willy/fight5.wav", 0, {0,0,0,0,0},0, 0},
@@ -700,7 +703,7 @@ voice_table_t leroy_random[] =
 
 voice_table_t mj_random[] = 
 {
-	{NULL, "","",		"actors/skidrow/magicj/beback.wav.wav",		0, {0,0,0,0,0}, 0, 0 , TT_NEGATIVE},
+	{NULL, "","",		"actors/skidrow/magicj/beback.wav",			0, {0,0,0,0,0}, 0, 0 , TT_NEGATIVE},
 	{NULL, "","",		"actors/skidrow/magicj/fuckshit.wav",		0, {0,0,0,0,0}, 0, 0 , TT_NEGATIVE},
 	{NULL, "","",		"actors/skidrow/magicj/fuckup.wav",			0, {0,0,0,0,0}, 0, 0 , TT_NEGATIVE},
 	{NULL, "","",		"actors/skidrow/magicj/fuckthat.wav",		0, {0,0,0,0,0}, 0, 0 , TT_NEGATIVE},

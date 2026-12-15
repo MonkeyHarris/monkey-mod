@@ -78,7 +78,7 @@ void P_DamageFeedback (edict_t *player)
 		count = 10;	// always make a visible effect
 
 	// play an apropriate pain sound
-	if ((level.time > player->pain_debounce_time) && !(player->flags & FL_GODMODE) && (client->invincible_framenum <= level.framenum))
+	if ((level.time > player->pain_debounce_time) && !(player->flags & FL_GODMODE) && (client->invincible_framenum <= level.framenum) && player->health > 0)
 	{
 		r = 1 + (rand()&1);
 		player->pain_debounce_time = level.time + 0.7;
@@ -181,7 +181,6 @@ void SV_CalcViewOffset (edict_t *ent)
 	float		delta;
 	vec3_t		v;
 
-
 //===================================
 
 	// base angles
@@ -192,9 +191,42 @@ void SV_CalcViewOffset (edict_t *ent)
 	{
 		VectorClear (angles);
 
-		ent->client->ps.viewangles[ROLL] = 40;
-		ent->client->ps.viewangles[PITCH] = -15;
+		ent->client->ps.viewangles[ROLL] = 0;
+		ent->client->ps.viewangles[PITCH] = 60;
+		if (ent->client->killer)
+		{
+			if (ent->client->killer->solid != SOLID_NOT && ent->client->dead_time < 3)
+			{
+				vec3_t	spot1;
+				trace_t	trace;
+				VectorCopy(ent->s.origin, spot1);
+				spot1[2] += 40;
+				trace = gi.trace(spot1, vec3_origin, vec3_origin, ent->client->killer->s.origin, ent, MASK_OPAQUE);
+				if (trace.fraction == 1.0)
+					LookAtKiller(ent, NULL, ent->client->killer);
+			}
+			if (ent->client->dead_time > 3)
+			{
+				ent->client->ps.viewangles[PITCH] = 100 * (ent->client->dead_time - 3);
+				if (ent->client->ps.viewangles[PITCH] > 60)
+					ent->client->ps.viewangles[PITCH] = 60;
+			}
+			else if (ent->client->dead_time > 0.4)
+			{
+				ent->client->ps.viewangles[PITCH] = 60 - 100 * (ent->client->dead_time - 0.4);
+				if (ent->client->ps.viewangles[PITCH] < 0)
+					ent->client->ps.viewangles[PITCH] = 0;
+			}
+		}
 		ent->client->ps.viewangles[YAW] = ent->client->killer_yaw;
+
+		VectorSet(ent->client->ps.viewoffset, 0, 0, 36);
+		ent->client->ps.fov = 90;
+		ent->client->ps.pmove.pm_flags |= PMF_CHASECAM;
+		if (!ent->client->dead_time)
+			ent->client->camera_switch = true;
+		ent->client->dead_time += FRAMETIME;
+		return;
 	}
 	else
 	{
@@ -285,8 +317,8 @@ void SV_CalcViewOffset (edict_t *ent)
 		v[1] = 14;
 	if (v[2] < -22)
 		v[2] = -22;
-	else if (v[2] > 50)
-		v[2] = 50;
+	else if (v[2] > 46)
+		v[2] = 46;
 
 	VectorCopy (v, ent->client->ps.viewoffset);
 }
@@ -299,38 +331,49 @@ SV_CalcGunOffset
 void SV_CalcGunOffset (edict_t *ent)
 {
 	int		i;
-//	float	delta;
+	float	delta;
+	vec_t	*oldviewangles;
 
-	// gun angles from bobbing
-	ent->client->ps.gunangles[ROLL] = xyspeed * bobfracsin * 0.005;
-	ent->client->ps.gunangles[YAW] = xyspeed * bobfracsin * 0.01;
-	if (bobcycle & 1)
+	if (!ent->client->pers.weapon)
+		return;
+
+	// disable gun bobbing when firing the flamethrower because the flame doesn't move with it
+	if (ent->s.renderfx2 & RF2_FLAMETHROWER)
 	{
-		ent->client->ps.gunangles[ROLL] = -ent->client->ps.gunangles[ROLL];
-		ent->client->ps.gunangles[YAW] = -ent->client->ps.gunangles[YAW];
+		VectorClear(ent->client->ps.gunangles);
 	}
-
-	ent->client->ps.gunangles[PITCH] = xyspeed * bobfracsin * 0.005;
-
-// Ridah, causes problems with flamethrower alignment
-/*
-	// gun angles from delta movement
-	for (i=0 ; i<3 ; i++)
+	else
 	{
-		delta = ent->client->oldviewangles[i] - ent->client->ps.viewangles[i];
-		if (delta > 180)
-			delta -= 360;
-		if (delta < -180)
-			delta += 360;
-		if (delta > 45)
-			delta = 45;
-		if (delta < -45)
-			delta = -45;
-		if (i == YAW)
-			ent->client->ps.gunangles[ROLL] += 0.1*delta;
-		ent->client->ps.gunangles[i] += 0.2 * delta;
+		// gun angles from bobbing
+		ent->client->ps.gunangles[ROLL] = xyspeed * bobfracsin * 0.005;
+		ent->client->ps.gunangles[YAW] = xyspeed * bobfracsin * 0.01;
+		if (bobcycle & 1)
+		{
+			ent->client->ps.gunangles[ROLL] = -ent->client->ps.gunangles[ROLL];
+			ent->client->ps.gunangles[YAW] = -ent->client->ps.gunangles[YAW];
+		}
+
+		ent->client->ps.gunangles[PITCH] = xyspeed * bobfracsin * 0.005;
+
+		// gun angles from delta movement (modified to keep gun aligned)
+		oldviewangles = ent->client->oldviewangles[(level.framenum - (framerate < 80 ? framerate / 10 : 0)) & 7];
+		for (i = 0; i < 3; i++)
+		{
+			delta = oldviewangles[i] - ent->client->ps.viewangles[i];
+			if (delta > 180)
+				delta -= 360;
+			if (delta < -180)
+				delta += 360;
+			if (delta > 45)
+				delta = 45;
+			if (delta < -45)
+				delta = -45;
+			if (i == YAW)
+				ent->client->ps.gunangles[ROLL] += (ent->client->pers.hand == 1 ? 0.15 : -0.15) * delta;
+			else
+				ent->client->ps.gunangles[i] += 0.2 * delta;
+		}
 	}
-*/
 
 	// gun height
 	VectorClear (ent->client->ps.gunoffset);
@@ -377,26 +420,47 @@ void SV_CalcBlend (edict_t *ent)
 	int		contents;
 	vec3_t	vieworg;
 
+	// wait for a frame that the client will see
+	if (IsDroppedFrame(ent))
+		return;
+
 	ent->client->ps.blend[0] = ent->client->ps.blend[1] = 
 		ent->client->ps.blend[2] = ent->client->ps.blend[3] = 0;
 
 	// add for contents
-	VectorAdd (ent->s.origin, ent->client->ps.viewoffset, vieworg);
-	contents = gi.pointcontents (vieworg);
+	if (ent->movetype == MOVETYPE_NOCLIP)
+	{
+		VectorAdd (ent->s.origin, ent->client->ps.viewoffset, vieworg);
+		contents = gi.pointcontents (vieworg);
+	}
+	else if (ent->waterlevel == 3)
+		contents = ent->watertype;
+	else
+		contents = 0;
 	if (contents & (CONTENTS_LAVA|CONTENTS_SLIME|CONTENTS_WATER) )
 		ent->client->ps.rdflags |= RDF_UNDERWATER;
 	else
 		ent->client->ps.rdflags &= ~RDF_UNDERWATER;
 
-	if (contents & (CONTENTS_SOLID|CONTENTS_LAVA))
+	if (contents & CONTENTS_SOLID)
+		SV_AddBlend(0.0, 0.0, 0.0, 0.6, ent->client->ps.blend);
+	else if (contents & CONTENTS_LAVA)
 		SV_AddBlend (1.0, 0.3, 0.0, 0.6, ent->client->ps.blend);
 	else if (contents & CONTENTS_SLIME)
 		SV_AddBlend (0.0, 0.1, 0.05, 0.6, ent->client->ps.blend);
-	// JOSEPH 20-MAY-99
 	else if (contents & CONTENTS_WATER)
-		//SV_AddBlend (0.5, 0.3, 0.2, 0.4, ent->client->ps.blend);
-		SV_AddBlend (0.03, 0.04, 0.03, 0.4, ent->client->ps.blend);
-	// END JOSEPH	
+	{
+		float a = 0.4;
+		trace_t tr;
+		vec3_t	start;
+
+		VectorCopy (ent->s.origin, start);
+		start[2] += 512;
+		tr = gi.trace (start, NULL, NULL, ent->s.origin, NULL, MASK_WATER);
+		if (tr.fraction < 1 && (tr.surface->flags & SURF_TRANS33))
+			a *= (2 - tr.fraction) * 0.5;
+		SV_AddBlend (0.03, 0.04, 0.03, a, ent->client->ps.blend);
+	}
 
 	// black spectator screen
 	if (ent->client->pers.spectator == SPECTATING && no_spec->value
@@ -404,25 +468,32 @@ void SV_CalcBlend (edict_t *ent)
 		&& level.modeset == MATCH)
 		SV_AddBlend (0.0, 0.0, 0.0, 1.0, ent->client->ps.blend);
 
+	// no damage/bonus blends in deathcam
+	if (ent->deadflag && (ent->client->ps.pmove.pm_flags & PMF_CHASECAM) && !(ent->flags & FL_CHASECAM))
+		return;
+
 	// add for damage
 	if (ent->client->damage_alpha > 0)
-		SV_AddBlend (ent->client->damage_blend[0], ent->client->damage_blend[1],
+	{
+		SV_AddBlend(ent->client->damage_blend[0], ent->client->damage_blend[1],
 			ent->client->damage_blend[2], ent->client->damage_alpha, ent->client->ps.blend);
+		// drop the damage value
+		ent->client->damage_alpha -= 0.6 / ent->client->framerate;
+		if (ent->client->damage_alpha < 0)
+			ent->client->damage_alpha = 0;
+	}
 
-	// drop the damage value
-	ent->client->damage_alpha -= 0.06;
-	if (ent->client->damage_alpha < 0)
-		ent->client->damage_alpha = 0;
-
-	if (ent->client->pers.polyblender) return;
+	if (ent->client->pers.polyblender)
+		return;
 
 	if (ent->client->bonus_alpha > 0)
-		SV_AddBlend (0.85, 0.7, 0.3, ent->client->bonus_alpha, ent->client->ps.blend);
-
-	// drop the bonus value
-	ent->client->bonus_alpha -= 0.1;
-	if (ent->client->bonus_alpha < 0)
-		ent->client->bonus_alpha = 0;
+	{
+		SV_AddBlend(0.85, 0.7, 0.3, ent->client->bonus_alpha, ent->client->ps.blend);
+		// drop the bonus value
+		ent->client->bonus_alpha -= 1.0 / ent->client->framerate;
+		if (ent->client->bonus_alpha < 0)
+			ent->client->bonus_alpha = 0;
+	}
 }
 
 
@@ -442,7 +513,7 @@ void P_FallingDamage (edict_t *ent)
 //	if (ent->s.modelindex != 255)
 //		return;		// not in the player model
 
-	if (ent->movetype == MOVETYPE_NOCLIP)
+	if (ent->movetype == MOVETYPE_NOCLIP || ent->deadflag)
 		return;
 
 	if ((ent->client->oldvelocity[2] < 0) && (ent->velocity[2] > ent->client->oldvelocity[2]) && (!ent->groundentity))
@@ -451,7 +522,7 @@ void P_FallingDamage (edict_t *ent)
 	}
 	else
 	{
-		if (!ent->groundentity)
+		if (!ent->groundentity || ent->client->oldvelocity[2] >= 0)
 			return;
 		delta = ent->velocity[2] - ent->client->oldvelocity[2];
 
@@ -480,7 +551,11 @@ void P_FallingDamage (edict_t *ent)
 		if (!(ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE)))
 		// done.
 		// JOSEPH 1-SEP-98
-		ent->s.event = EV_FOOTSTEP0 + ent->footsteptype;
+		if (ent->groundentity && ent->last_step_time + 0.299 < level.time)
+		{
+			ent->s.event = EV_FOOTSTEP0 + ent->footsteptype;
+			ent->last_step_time = level.time;
+		}
 		return;
 	}
 
@@ -510,13 +585,25 @@ void P_FallingDamage (edict_t *ent)
 			damage = 1;
 		VectorSet (dir, 0, 0, 1);
 
-		if (!deathmatch_value || !((int)dmflags->value & DF_NO_FALLING) )
-			T_Damage (ent, world, world, dir, ent->s.origin, vec3_origin, damage, 0, 0, MOD_FALLING);
+		if (!deathmatch_value || !((int)dmflags->value & DF_NO_FALLING))
+		{
+			// someone/something broke the fall? share the damage
+			if (ent->groundentity && ent->groundentity->takedamage)
+			{
+				damage /= 2;
+				T_Damage(ent->groundentity, world, world, dir, ent->s.origin, vec3_origin, damage, 0, 0, MOD_CRUSH);
+			}
+			T_Damage(ent, world, world, dir, ent->s.origin, vec3_origin, damage, 0, 0, MOD_FALLING);
+		}
 	}
 	else
 	{
 		// JOSEPH 1-SEP-98
-		ent->s.event = EV_FALLSHORT0 + ent->footsteptype;
+		if (ent->groundentity)
+		{
+			ent->s.event = EV_FALLSHORT0 + ent->footsteptype;
+			ent->last_step_time = level.time;
+		}
 		return;
 	}
 }
@@ -569,10 +656,10 @@ void P_WorldEffects (void)
 	//
 	// if just completely exited a water volume, play a sound
 	//
-	if (old_waterlevel && ! waterlevel)
+	if (old_waterlevel && !waterlevel)
 	{
 		// JOSEPH 13-MAY-99 
-		gi.sound (current_player, CHAN_BODY, gi.soundindex("actors/player/male/watr_out.wav"), 1, ATTN_NORM, 0);
+		gi.sound (current_player, CHAN_AUTO, gi.soundindex("actors/player/male/watr_out.wav"), 1, ATTN_NORM, 0); // CHAN_BODY is overridden by footsteps
 		// END JOSEPH
 		current_player->flags &= ~FL_INWATER;
 	}
@@ -784,11 +871,11 @@ void P_WorldEffects (void)
 	//
 	// check for sizzle damage
 	//
-	if (waterlevel && (current_player->watertype&(CONTENTS_LAVA|CONTENTS_SLIME)) )
+	if (waterlevel && (current_player->watertype & (CONTENTS_LAVA | CONTENTS_SLIME)) && current_player->health > 0 && IsKeyFrame())
 	{
 		if (current_player->watertype & CONTENTS_LAVA)
 		{
-			if (current_player->health > 0
+/*			if (current_player->health > 0
 				&& current_player->pain_debounce_time <= level.time
 				&& current_client->invincible_framenum < level.framenum)
 			{
@@ -797,7 +884,7 @@ void P_WorldEffects (void)
 				else
 					gi.sound (current_player, CHAN_VOICE, gi.soundindex("actors/player/burn2.wav"), 1, ATTN_NORM, 0);
 				current_player->pain_debounce_time = level.time + 1;
-			}
+			}*/
 
 			if (envirosuit)	// take 1/3 damage with envirosuit
 				T_Damage (current_player, world, world, vec3_origin, current_player->s.origin, vec3_origin, 1*waterlevel, 0, 0, MOD_LAVA);
@@ -845,7 +932,7 @@ void G_SetClientEffects (edict_t *ent)
 	if (ent->client->quad_framenum > level.framenum)
 	{
 		remaining = ent->client->quad_framenum - level.framenum;
-		if (remaining > 30 || (remaining & 4) )
+//		if (remaining > 3 * framerate || ((remaining * 10 / framerate) & 4))
 			ent->s.effects |= EF_QUAD;
 	}
 
@@ -853,15 +940,14 @@ void G_SetClientEffects (edict_t *ent)
 	if (ent->client->quadfire_framenum > level.framenum)
 	{
 		remaining = ent->client->quadfire_framenum - level.framenum;
-		if (remaining > 30 || (remaining & 4) )
+//		if (remaining > 3 * framerate || ((remaining * 10 / framerate) & 4))
 			ent->s.effects |= EF_QUAD;
 	}
-
 	
 	if (ent->client->invincible_framenum > level.framenum)
 	{
 		remaining = ent->client->invincible_framenum - level.framenum;
-		if (remaining > 30 || (remaining & 4) )
+//		if (remaining > 3 * framerate || ((remaining * 10 / framerate) & 4))
 		{
 //			ent->s.effects |= EF_PENT;
 			ent->s.effects |= EF_COLOR_SHELL;
@@ -876,15 +962,8 @@ void G_SetClientEffects (edict_t *ent)
 		ent->s.renderfx |= (RF_SHELL_RED|RF_SHELL_GREEN|RF_SHELL_BLUE);
 	}
 
-	// EF_COLOR_SHELL + RF2_MONEYBAG = r_cullaliasmodel errors
-	if (deathmatch_value && teamplay->value && ent->client->pers.bagcash && !(ent->s.effects & EF_COLOR_SHELL))
-	{
+	if (deathmatch_value && teamplay->value && ent->client->pers.bagcash)
 		ent->s.renderfx2 |= RF2_MONEYBAG;
-	}
-	else
-	{
-		ent->s.renderfx2 &= ~RF2_MONEYBAG;
-	}
 
 	if (no_shadows->value)
 		ent->s.renderfx2 |= RF2_NOSHADOW;
@@ -901,7 +980,7 @@ G_SetClientEvent
 */
 void G_SetClientEvent (edict_t *ent)
 {
-	if (ent->s.event)
+	if (ent->s.event || ent->last_step_time + 0.299 > level.time)
 		return;
 
 	if ( ent->groundentity && xyspeed > 200) // 200 = running
@@ -915,11 +994,15 @@ void G_SetClientEvent (edict_t *ent)
 				if (ent->footsteptype == 8)
 				{
 					if (bobcycle & 1)
+					{
 						ent->s.event = EV_FOOTSTEP0 + ent->footsteptype;
+						ent->last_step_time = level.time;
+					}
 				}
 				else
 				{
 					ent->s.event = EV_FOOTSTEP0 + ent->footsteptype;
+					ent->last_step_time = level.time;
 				}
 			}
 	}
@@ -952,7 +1035,7 @@ void G_SetClientSound (edict_t *ent)
 		ent->s.sound = gi.soundindex ("weapons/phaloop.wav");
 	else if (ent->client->weapon_sound)
 		ent->s.sound = ent->client->weapon_sound;
-	else if (strcmp (weap, "weapon_flamethrower") == 0)
+	else if (strcmp (weap, "weapon_flamethrower") == 0 && ent->waterlevel < 3)
 		ent->s.sound = gi.soundindex ("weapons/flame_thrower/flamepilot.wav");
 	else
 		ent->s.sound = 0;
@@ -991,6 +1074,84 @@ void G_SetClientFrame (edict_t *ent)
 
 	client = ent->client;
 
+	// synchronise with weapon animation
+	if (client->framehold)
+		return;
+
+	if (ent->deadflag && ent->solid && client->anim_priority != ANIM_DEATH)
+	{
+		static int i;
+
+		i = (i + 1) % 4;
+		// start a death animation
+		client->anim_priority = ANIM_DEATH;
+		if (client->ps.pmove.pm_flags & PMF_DUCKED)
+		{
+			ent->s.frame = FRAME_crouch_death_01 - 1;
+			client->anim_end = FRAME_crouch_death_12;
+		}
+		else switch (i)
+		{
+			case 0:
+				ent->s.frame = FRAME_death1_01 - 1;
+				client->anim_end = FRAME_death1_19;
+				break;
+			case 1:
+				ent->s.frame = FRAME_death2_01 - 1;
+				client->anim_end = FRAME_death2_16;
+				break;
+			case 2:
+				ent->s.frame = FRAME_death3_01 - 1;
+				client->anim_end = FRAME_death3_28;
+				break;
+			default:
+				ent->s.frame = FRAME_death4_01 - 1;
+				client->anim_end = FRAME_death4_13;
+				break;
+		}
+		gi.sound(ent, CHAN_VOICE, gi.soundindex(va("*death%i.wav", (rand() % 4) + 1)), 1, ATTN_NORM, 0);
+	}
+
+	if (client->anim_priority == ANIM_DEATH)
+	{
+		if (ent->s.frame < client->anim_end)
+			ent->s.frame++;
+		else if (!(ent->flags & FL_SPAWNED_BLOODPOOL) && ent->groundentity)
+		{
+			SpawnBloodPool (ent);
+			ent->flags |= FL_SPAWNED_BLOODPOOL;
+		}
+		return;		// stay there
+	}
+
+	if (!client->pers.weapon)
+		return;
+
+	if (client->taunted)
+	{
+		client->taunted = false;
+		if (client->anim_priority < ANIM_WAVE)
+		{
+			client->anim_priority = ANIM_WAVE;
+			switch (rand() % 3)
+			{
+				case 0:
+					ent->s.frame = FRAME_tg_bird_01 - 1;
+					client->anim_end = FRAME_tg_bird_10;
+					break;
+				case 1:
+					ent->s.frame = FRAME_tg_crch_grab_01 - 1;
+					client->anim_end = FRAME_tg_crch_grab_16;
+					break;
+				case 2:
+					ent->s.frame = FRAME_tg_chin_flip_01 - 1;
+					client->anim_end = FRAME_tg_chin_flip_15;
+					break;
+			}
+			client->anim_duck = client->anim_run = client->anim_reverse = client->anim_slide = 0;
+		}
+	}
+
 	if (client->ps.pmove.pm_flags & PMF_DUCKED)
 		duck = true;
 	else
@@ -1017,11 +1178,12 @@ void G_SetClientFrame (edict_t *ent)
 			slide = -1;
 		else if (side_dot > 0.5)
 			slide = 1;
+
+		if (speed > 200)
+			run *= 2;
 	}
 
-	run *= 1 + (speed > 200);
-
-	if (client->pers.weapon && client->weaponstate == WEAPON_FIRING)
+	if (client->attacked)
 	{
 		if (strstr(client->pers.weapon->classname, "pistol"))
 			weapontype = WEAPON_PISTOL;
@@ -1031,32 +1193,16 @@ void G_SetClientFrame (edict_t *ent)
 			weapontype = WEAPON_GENERIC;
 	}
 	else
-	{
 		weapontype = WEAPON_NONE;
-	}
 
-
-	if (weapontype == WEAPON_MELEE)
+	if (weapontype == WEAPON_MELEE || client->last_weapontype == WEAPON_MELEE)
 	{
-
 		// always use normal run if melee and moving
 		if (run || slide)
 		{
-			if (!run)
-				run = 1;
-
-			run = 2 * (int)(run/fabs(run));
-
+			run = run < 0 ? -2 : 2;
 			slide = 0;
 		}
-
-	}
-
-	if (client->anim_priority == ANIM_DEATH)
-	{
-		if (ent->s.frame < client->anim_end)
-			ent->s.frame++;
-		return;		// stay there
 	}
 
 	if ((client->last_weapontype != weapontype) && weapontype)
@@ -1065,85 +1211,88 @@ void G_SetClientFrame (edict_t *ent)
 	// check for stand/duck and stop/go transitions
 	if (duck != client->anim_duck)
 		goto newanim;
-	if (run != client->anim_run && client->anim_priority <= ANIM_BASIC)
+	if (run != client->anim_run && client->anim_priority <= ANIM_WAVE)
 		goto newanim;
-	if (slide != client->anim_slide && !client->anim_run && client->anim_priority <= ANIM_BASIC)
+	if (slide != client->anim_slide && !client->anim_run && client->anim_priority <= ANIM_WAVE)
 		goto newanim;
 	if (!ent->groundentity && client->anim_priority <= ANIM_WAVE)
 		goto newanim;
-	if ((client->anim_priority == ANIM_JUMP || client->anim_priority == ANIM_JUMP_ATTACK) && ent->groundentity)
+	if (client->anim_priority == ANIM_JUMP && ent->groundentity)
 		goto newanim;
 
 	// attacking while standing?
-	if (!client->anim_run && !client->anim_slide && (client->anim_priority == ANIM_BASIC) && client->weaponstate == WEAPON_FIRING)
+	if (!client->anim_run && !client->anim_slide && client->anim_priority != ANIM_ATTACK && client->attacked)
 		goto newanim;
+
+	if (client->anim_priority == ANIM_JUMP)
+	{
+		trace_t tr;
+		vec3_t	endpos;
+
+		VectorMA( ent->s.origin, 1, forward, endpos );
+		tr = gi.trace( ent->s.origin, ent->mins, ent->maxs, endpos, ent, CONTENTS_LADDER );
+
+		if (tr.fraction < 1 && tr.contents & CONTENTS_LADDER)
+		{	// climbing animation
+			if (ent->s.frame < FRAME_clmb_loop_01)
+				ent->s.frame = FRAME_clmb_loop_01;
+			else if (fabs(client->last_climb_anim_z - ent->s.origin[2]) > 1)
+			{
+				if (client->last_climb_anim_z > ent->s.origin[2])
+				{
+					ent->s.frame--;
+					if (ent->s.frame < FRAME_clmb_loop_01)
+						ent->s.frame = FRAME_clmb_loop_09;
+				} else
+				{
+					ent->s.frame++;
+					if (ent->s.frame > FRAME_clmb_loop_09)
+						ent->s.frame = FRAME_clmb_loop_01;
+				}
+			}
+			else
+				return;
+
+			// JOSEPH 14-MAY-99
+			if (ent->last_step_time + 0.299 < level.time)
+			{
+				ent->s.event = EV_FOOTSTEP0 + 4;
+				ent->last_step_time = level.time;
+			}	
+			// END JOSEPH
+					
+			client->last_climb_anim_z = ent->s.origin[2];
+			return;
+		}
+
+		if (ent->s.frame >= FRAME_clmb_loop_01)
+			goto newanim;
+	}
 
 	if ((client->anim_priority == ANIM_REVERSE) || client->anim_reverse)
 	{
 		if(ent->s.frame > client->anim_end)
 		{
 			ent->s.frame--;
+			client->attacked = false;
 			return;
 		}
 	}
 	else if (ent->s.frame < client->anim_end)
 	{	// continue an animation
 		ent->s.frame++;
-		return;
-	}
-
-	if (client->anim_priority == ANIM_JUMP)
-	{
-		if (!ent->groundentity)
-		{
-			trace_t tr;
-			vec3_t	endpos;
-
-			VectorMA( ent->s.origin, 1, forward, endpos );
-			tr = gi.trace( ent->s.origin, ent->mins, ent->maxs, endpos, ent, CONTENTS_LADDER );
-
-			if (tr.fraction < 1 && tr.contents & CONTENTS_LADDER)
-			{	// climbing animation
-				if (fabs(client->last_climb_anim_z - ent->s.origin[2]) > 1)
-				{
-					// JOSEPH 14-MAY-99
-					if (ent->last_step_time < (level.time-0.2))
-					{
-						ent->s.event = EV_FOOTSTEP0 + 4;
-						ent->last_step_time = level.time;
-					}	
-					// END JOSEPH
-					
-					if (ent->s.frame < FRAME_clmb_loop_01 || (ent->s.frame >= FRAME_clmb_loop_09))
-					{
-						ent->s.frame = FRAME_clmb_loop_01;
-					}
-					else
-					{
-						if (client->last_climb_anim_z > ent->s.origin[2])
-							ent->s.frame--;
-						else
-							ent->s.frame++;
-					}
-					client->last_climb_anim_z = ent->s.origin[2];
-				}
-			}
-			else
-			{
-				client->last_climb_anim_z = ent->s.origin[2];
-			}
-
-			return;		// stay there
-		}
-
-		ent->client->anim_priority = ANIM_WAVE;
-
-//			ent->s.frame = FRAME_jump1_01;
-		ent->client->anim_end = FRAME_jump_07;
+		client->attacked = false;
 		return;
 	}
 
 newanim:
+	// keep swinging if the attack button is held down
+	if (!weapontype && client->last_weapontype == WEAPON_MELEE && (client->buttons & BUTTON_ATTACK))
+	{
+		weapontype = client->last_weapontype;
+		client->attacked = true;
+	}
+
 	// return to either a running or standing frame
 	client->anim_priority = ANIM_BASIC;
 	client->anim_reverse = false;
@@ -1151,15 +1300,21 @@ newanim:
 	client->anim_run = run;
 	client->anim_slide = slide;
 
-	client->last_weapontype = weapontype;
-
+	if (!weapontype && client->last_weapontype)
+	{
+		// set weapontype for post-attack animation
+		weapontype = client->last_weapontype;
+		client->last_weapontype = WEAPON_NONE;
+	}
+	else
+		client->last_weapontype = weapontype;
 
 	oldframe = ent->s.frame;
 	oldend = client->anim_end;
 
 	if (!ent->groundentity)
 	{
-		if (client->weaponstate == WEAPON_FIRING)
+		if (weapontype && client->attacked)
 		{
 			client->anim_priority = ANIM_JUMP_ATTACK;
 			goto attack;
@@ -1214,7 +1369,7 @@ newanim:
 		{
 			if (run < 0)
 			{
-				if (fabs(run) < 2)	// walking backwards
+				if (abs(run) < 2)	// walking backwards
 				{
 					client->anim_reverse = true;
 
@@ -1226,7 +1381,7 @@ newanim:
 						break;
 
 					case WEAPON_MELEE:
-						if (client->buttons & BUTTON_ATTACK)
+						if (client->attacked)
 						{
 							ent->s.frame = FRAME_run_melee_06;
 							client->anim_end = FRAME_run_melee_01;
@@ -1260,7 +1415,7 @@ newanim:
 						break;
 
 					case WEAPON_MELEE:
-						if (client->buttons & BUTTON_ATTACK)
+						if (client->attacked)
 						{
 							ent->s.frame = FRAME_run_melee_06;
 							client->anim_end = FRAME_run_melee_01;
@@ -1285,7 +1440,7 @@ newanim:
 			}
 			else
 			{
-				if (fabs(run) < 2)	// walking forwards
+				if (abs(run) < 2)	// walking forwards
 				{
 					switch (weapontype)
 					{
@@ -1295,7 +1450,7 @@ newanim:
 						break;
 
 					case WEAPON_MELEE:
-						if (client->buttons & BUTTON_ATTACK)
+						if (client->attacked)
 						{
 							ent->s.frame = FRAME_run_melee_01;
 							client->anim_end = FRAME_run_melee_06;
@@ -1327,7 +1482,7 @@ newanim:
 						break;
 
 					case WEAPON_MELEE:
-						if (client->buttons & BUTTON_ATTACK)
+						if (client->attacked)
 						{
 							ent->s.frame = FRAME_run_melee_01;
 							client->anim_end = FRAME_run_melee_06;
@@ -1352,21 +1507,21 @@ newanim:
 			}
 
 			// keep smooth transitions between firing/firing+running
-			if ((fabs(oldend - oldframe) <= fabs(ent->s.frame - client->anim_end)) && (fabs(ent->s.frame - client->anim_end) == 5))
+			if ((abs(oldend - oldframe) <= abs(ent->s.frame - client->anim_end)) && (abs(ent->s.frame - client->anim_end) == 5))
 			{
 				int	diff;
 
-				diff = fabs(ent->s.frame - client->anim_end);
+				diff = abs(ent->s.frame - client->anim_end);
 
 				if (ent->s.frame < client->anim_end)
 				{
-					ent->s.frame += (diff - fabs(oldend - oldframe)) + 1;
+					ent->s.frame += (diff - abs(oldend - oldframe)) + 1;
 					if (ent->s.frame > client->anim_end)
 						ent->s.frame = client->anim_end - diff;
 				}
 				else
 				{
-					ent->s.frame -= (diff - fabs(oldend - oldframe)) + 1;
+					ent->s.frame -= (diff - abs(oldend - oldframe)) + 1;
 					if (ent->s.frame < client->anim_end)
 						ent->s.frame = client->anim_end + diff;
 				}
@@ -1458,14 +1613,12 @@ newanim:
 					}
 				}
 			}
-
 		}
 	}
-	else if (client->weaponstate == WEAPON_FIRING)
+	else if (weapontype && client->attacked)
 	{	// standing attack
-
 		client->anim_priority = ANIM_ATTACK;
-
+attack:
 		if (duck)
 		{
 			switch (weapontype)
@@ -1486,7 +1639,6 @@ newanim:
 		}
 		else
 		{
-attack:
 			switch (weapontype)
 			{
 			case WEAPON_NONE:
@@ -1517,7 +1669,6 @@ attack:
 	}
 	else
 	{	// standing
-
 		if (duck)
 		{
 			switch (weapontype)
@@ -1541,19 +1692,20 @@ attack:
 				client->anim_end = FRAME_1pstl_rdy_23;
 				break;
 
-			case WEAPON_MELEE:
+/*			case WEAPON_MELEE:
 				ent->s.frame = FRAME_melee_rdy_01;
 				client->anim_end = FRAME_melee_rdy_19;
-				break;
+				break;*/
 
 			default:
 				ent->s.frame = FRAME_tgun_rdy_01;
 				client->anim_end = FRAME_tgun_rdy_32;
 				break;
-
 			}
 		}
 	}
+
+	client->attacked = false;
 }
 
 
@@ -1575,12 +1727,22 @@ void ClientEndServerFrame (edict_t *ent)
 	current_client = ent->client;
 
 	if (ent->client->chase_target)
-		UpdateChaseCam(ent);
+	{
+		if (!ent->client->chase_target->inuse || ent->client->chase_target->client->pers.spectator)
+			ChaseStop(ent);
+		else
+		{
+			if (ent->client->chase_mode == EYECAM_CHASE && ent->client->chase_target->client->ps.stats[STAT_SWITCH_CAMERA])
+				ent->client->camera_switch = true;
+			if (!IsDroppedFrame(ent))
+				UpdateChaseCam(ent);
+		}
+	}
 
 	if (kpded2)
 	{
 		// if eyecam is enabled, set who's eyes we're looking through
-		if (ent->client->chase_target && ent->client->chasemode == EYECAM_CHASE)
+		if (ent->client->chase_target && ent->client->chase_mode == EYECAM_CHASE && !ent->client->chase_target->deadflag)
 			ent->client->pov = ent->client->chase_target - g_edicts - 1;
 		else
 			ent->client->pov = -1;
@@ -1622,19 +1784,20 @@ void ClientEndServerFrame (edict_t *ent)
 		current_client->ps.blend[2] = 0;
 		current_client->ps.blend[3] = 0.5;
 		current_client->ps.fov = 90;
-		if (level.framenum == level.startframe) return; // delay hud refresh to avoid overflow
-		G_SetStats (ent);
-		goto updatescore;
-	}
-
-	if (ent->client->chase_target && ent->client->chasemode == EYECAM_CHASE)
-	{
 		G_SetStats (ent);
 		goto updatescore;
 	}
 
 	if (ent->client->chase_target)
+	{
+		if (ent->client->chase_mode == EYECAM_CHASE)
+		{
+			G_SetStats (ent);
+			goto updatescore;
+		}
 		ent->client->ps.fov = 90;
+		ent->client->ps.gunframe = ent->client->ps.gunindex = 0;
+	}
 
 	AngleVectors (ent->client->v_angle, forward, right, up);
 
@@ -1657,7 +1820,7 @@ void ClientEndServerFrame (edict_t *ent)
 		else
 			ent->s.angles[PITCH] = ent->client->v_angle[PITCH];
 	}
-	else
+	else if (!ent->deadflag)
 	// done.
 	{
 		if (ent->client->v_angle[PITCH] > 180)
@@ -1690,24 +1853,22 @@ void ClientEndServerFrame (edict_t *ent)
 
 	if (xyspeed < 5)
 	{
-		bobmove = 0;
 		current_client->bobtime = 0;	// start at beginning of cycle again
 	}
 	else if (ent->groundentity)
 	{	// so bobbing only cycles when on ground
 		if (xyspeed > 210)
-			bobmove = 0.25;
+			bobmove = 2.5 * FRAMETIME;
 		else if (xyspeed > 100)
-			bobmove = 0.125;
+			bobmove = 1.25 * FRAMETIME;
 		else
-			bobmove = 0.0625;
+			bobmove = 0.625 * FRAMETIME;
+		current_client->bobtime += bobmove;
 	}
-	else
-		bobmove = 0; // stop bobbing when off ground
 
-	bobtime = (current_client->bobtime += bobmove);
+	bobtime = current_client->bobtime;
 
-	if (current_client->ps.pmove.pm_flags & PMF_DUCKED)
+	if ((current_client->ps.pmove.pm_flags & PMF_DUCKED) && xyspeed < 200)
 		bobtime *= 4;
 
 	bobcycle = (int)bobtime;
@@ -1715,9 +1876,9 @@ void ClientEndServerFrame (edict_t *ent)
 
 	// detect hitting the floor
 // Ridah, Hovercars, no falling damage
-if (!(ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE)))
+	if (!(ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE)))
 // done.
-	P_FallingDamage (ent);
+		P_FallingDamage (ent);
 
 	// apply all the damage taken this frame
 // Ridah, doesn't work with new palette?
@@ -1725,18 +1886,18 @@ if (!(ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE)))
 
 	// determine the view offsets
 // Ridah, Hovercars, no view offsets
-if (ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE))
-	ent->client->ps.viewoffset[2] = ent->viewheight;
-else
+	if (ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE))
+		ent->client->ps.viewoffset[2] = ent->viewheight;
+	else
 // done.
-	SV_CalcViewOffset (ent);
+		SV_CalcViewOffset (ent);
 
 
 	// determine the gun offsets
 // Ridah, Hovercars, no gun offsets
-if (ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE))
+	if (!(ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE))) // ! was missing in SDK
 // done.
-	SV_CalcGunOffset (ent);
+		SV_CalcGunOffset (ent);
 
 	// Ridah, fade out kicks, which are used for mono's
 	if (ent->flags & (FL_BIKE))
@@ -1775,99 +1936,74 @@ if (ent->flags & (FL_HOVERCAR | FL_HOVERCAR_GROUND | FL_BIKE))
 	G_SetClientFrame (ent);
 
 	VectorCopy (ent->velocity, ent->client->oldvelocity);
-	VectorCopy (ent->client->ps.viewangles, ent->client->oldviewangles);
+	VectorCopy (ent->client->ps.viewangles, ent->client->oldviewangles[level.framenum & 7]);
 
-	// clear weapon kicks
-	VectorClear (ent->client->kick_origin);
-
-	// Ridah, fade out kicks, which are used for mono's
-	if (!(ent->flags & FL_BIKE))
+	// don't clear kicks until everyone may see them (for eyecam chase)
+	if (IsKeyFrame())
 	{
-		VectorClear (ent->client->kick_angles);
+		// clear weapon kicks
+		VectorClear(ent->client->kick_origin);
+		if (!(ent->flags & FL_BIKE))
+			VectorClear(ent->client->kick_angles);
 	}
 
-	// store the client's position for backward reconciliation later
-	if (antilag->value && ent->solid != SOLID_NOT)
-		G_StoreHistory(ent);
+	ent->client->framehold++;
 
 updatescore:
-	if (ent->client->resp.enterframe == level.framenum) return;
+	if (ent->client->resp.enterframe == level.framenum)
+		return;
 
-	if (ent->client->showscores == SCORE_MOTD && (level.framenum == (ent->client->resp.enterframe + 150)
-		|| (level.modeset == ENDGAMEVOTE && level.framenum == (ent->client->resp.enterframe + 100))))
+	if (ent->client->showscores == SCORE_MOTD && level.framenum - ent->client->resp.enterframe == 15 * framerate)
 	{
-		if (level.modeset == ENDGAMEVOTE)
-			ent->client->showscores = SCORE_MAP_VOTE;
-		else
-			ent->client->showscores = SCOREBOARD;
-		ent->client->resp.scoreboard_frame = 0;
+		ent->client->showscores = SCOREBOARD;
+		ent->client->resp.scoreboard_time = 0;
 	}
-	if (level.modeset == ENDGAMEVOTE && ent->client->showscores == SCOREBOARD && level.framenum == (level.startframe + 150) && !ent->client->resp.vote)
+	if (level.modeset == ENDGAMEVOTE && !ent->client->mapvote && ent->client->showscores == SCOREBOARD && level.modeframe == 15 * framerate)
 	{
 		ent->client->showscores = SCORE_MAP_VOTE;
-		ent->client->resp.scoreboard_frame = 0;
+		ent->client->resp.scoreboard_time = 0;
 	}
-	// if the scoreboard is due for an update, update it
-	if ((!ent->client->resp.scoreboard_frame || (ent->client->showscores && !ent->client->resp.textbuf[0] && level.framenum >= (ent->client->resp.scoreboard_frame + 30)))
-		&& level.framenum >= (ent->client->resp.enterframe + 5))
+	if (ent->client->showscores == SCORE_MAP_VOTE && level.modeframe == 30 * framerate)
+		ent->client->resp.scoreboard_time = 0;
+
+	// don't send these messages if they've lost contact
+	if (ent->client->pers.nocontact >= 0.1)
 	{
-		DeathmatchScoreboard(ent);
+		ent->client->pers.nocontact += FRAMETIME;
+		// allow more time for cheat checks
+		if (ent->client->resp.checktime && ent->client->resp.checknum < 100)
+			ent->client->resp.checktime += FRAMETIME;
 		return;
 	}
 
-	if (ent->client->resp.textbuf[0])
-	{
-		char *b = ent->client->resp.textbuf;
-		int j = strlen(b);
-		if (j > 300)
-		{
-			for (i = 300; i < j-20; i++)
-				if (b[i] == '\n')
-				{
-					b[i] = 0;
-					gi.cprintf(ent, PRINT_HIGH, "%s\n", b);
-					memmove(b, b + i + 1, j - i);
-					goto donetext;
-				}
-		}
-		gi.cprintf(ent, PRINT_HIGH, "%s", b);
-		b[0] = 0;
-	}
-donetext:
-	if (level.intermissiontime) return;
+	ent->client->pers.nocontact += FRAMETIME;
 
-	if (level.framenum > ent->client->resp.checkdelta)
+	if (IsDroppedFrame(ent))
+		return;
+
+	// if the scoreboard is due for an update, update it
+	if (level.time >= ent->client->resp.scoreboard_time)
 	{
-		ent->client->resp.checkdelta = level.framenum + 70 + (rand()&7);
-		gi.WriteByte(svc_stufftext);
-		gi.WriteString("cl_nodelta 0\n");
-		gi.unicast(ent, false);
+		DeathmatchScoreboard(ent);
+		if (!kpded2)
+			return;
 	}
-	else if (level.framenum > ent->client->resp.checktex)
+
+	if (level.intermissiontime)
+		return;
+
+	if (level.time > ent->client->resp.checktime)
 	{
-		ent->client->resp.checktex = level.framenum + 80 + (rand()&7);
-		gi.WriteByte(svc_stufftext);
-		gi.WriteString(va("cmd %sA $gl_picmip $gl_maxtexsize $gl_polyblend\n", cmd_check));
-		gi.unicast(ent, false);
-	}
-	else if (level.framenum > ent->client->resp.checkpvs)
-	{
-		ent->client->resp.checkpvs = level.framenum + 80 + (rand()&7);
-		gi.WriteByte(svc_stufftext);
-		gi.WriteString(va("cmd %sB $gl_clear $r_drawworld\n", cmd_check)); /* $gl_ztrick */
-		gi.unicast(ent, false);
-	}
-	else if (ent->solid != SOLID_NOT && !ent->deadflag)
-	{
-		if (level.framenum > ent->client->resp.checkmouse)
+		if (ent->client->resp.checktime && ent->client->resp.checknum < 100 && ent->client->pers.spectator != SPECTATING)
 		{
-			ent->client->resp.checkmouse = level.framenum + 30 + (rand()&3);
-			gi.WriteByte(svc_stufftext);
-			if (antilag->value)
-				gi.WriteString(va("cmd %sC $m_pitch $antilag\n", cmd_check)); // piggy-back the mouse check
-			else
-				gi.WriteString(va("cmd %sC $m_pitch\n", cmd_check));
-			gi.unicast(ent, true);
+			gi.bprintf(PRINT_HIGH, "%s is not responding to the server\n", ent->client->pers.netname);
+			Cmd_Spec_f(ent);
 		}
+		ent->client->resp.checktime = level.time + 5 + random();
+		ent->client->resp.checknum = (ent->client->resp.checknum + 1 + (rand() % 50) * 2) % 100;
+		gi.WriteByte(svc_stufftext);
+		gi.WriteString(va(ent->client->resp.checknum & 1 ? "cmd %s%d $m_pitch $vid_gamma $gl_picmip $intensity $gl_maxtexsize\r\n"
+			: "cmd %s%d $m_pitch $gl_clear $r_showbbox $gl_polyblend $r_debug_lighting\r\n", cmd_check, ent->client->resp.checknum));
+		gi.unicast(ent, true);
 	}
 }

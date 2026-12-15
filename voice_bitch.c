@@ -265,9 +265,9 @@ voice_table_t blunt_random[] =
 };
 voice_table_t beth_random[] =
 {
-	{NULL,"","","actors/female/beth/backoff.wav", 0, {0,0,0,0,0},0, 0},
-	{NULL,"","","actors/female/beth/droppiece.wav", 0, {0,0,0,0,0},0, 0},
-	{NULL,"","","actors/female/beth/pullshit.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/female/beth_specific/backoff.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/female/beth_specific/droppiece.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/female/beth_specific/pullshit.wav", 0, {0,0,0,0,0},0, 0},
 	
 };
 voice_table_t bambi_random[] =
@@ -341,7 +341,9 @@ voice_table_t f_fightsounds[] =
 	{NULL, "I'll fuck you up you son of a bitch",				"I'll @*%$#! you up you son of a @*%$#!",	"actors/female/fighting/f_die3.wav",		0, {0,0,0,0,0},0, 0 , TT_NEGATIVE},
 	{NULL, "take that you motherfucker",						"take that you @*%$#!",						"actors/female/fighting/f_takethat.wav",	0, {0,0,0,0,0},0, 0 , TT_NEGATIVE},
 	
+	{NULL,"","","actors/female/bambi/curse3.wav", 0, {0,0,0,0,0},0, 0},
 	{NULL,"","","actors/female/hiredgirl/orders/fighting/fight1.wav", 0, {0,0,0,0,0},0, 0},
+	{NULL,"","","actors/female/yolanda/die.wav", 0, {0,0,0,0,0},0, 0},
 };
 
 // These are used for all specific speech functions throughout the game

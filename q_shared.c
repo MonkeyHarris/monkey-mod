@@ -1,6 +1,6 @@
 #include "q_shared.h"
 
-#define DEG2RAD( a ) ( a * M_PI ) / 180.0F
+#define DEG2RAD( a ) ( (a) * M_PI ) / 180.0F
 
 vec3_t vec3_origin = {0,0,0};
 
@@ -104,8 +104,7 @@ void RotatePointAroundVector( vec3_t dst, const vec3_t dir, const vec3_t point, 
 void AngleVectors (vec3_t angles, vec3_t forward, vec3_t right, vec3_t up)
 {
 	float		angle;
-	static float		sr, sp, sy, cr, cp, cy;
-	// static to help MS compiler fp bugs
+	float		sr, sp, sy, cr, cp, cy;
 
 	angle = angles[YAW] * (M_PI*2 / 360);
 	sy = sin(angle);
@@ -321,10 +320,6 @@ float	anglemod(float a)
 	a = (360.0/65536) * ((int)(a*(65536/360.0)) & 65535);
 	return a;
 }
-
-	int		i;
-	vec3_t	corners[2];
-
 
 // this is the slow, general version
 int BoxOnPlaneSide2 (vec3_t emins, vec3_t emaxs, struct cplane_s *p)
@@ -706,7 +701,7 @@ vec_t VectorNormalize (vec3_t v)
 
 	if (length)
 	{
-		length = sqrt (length);		// FIXME
+		length = sqrt (length);
 		ilength = 1/length;
 		v[0] *= ilength;
 		v[1] *= ilength;
@@ -725,7 +720,7 @@ vec_t VectorNormalize2 (vec3_t v, vec3_t out)
 
 	if (length)
 	{
-		length = sqrt (length);		// FIXME
+		length = sqrt (length);
 		ilength = 1/length;
 		out[0] = v[0]*ilength;
 		out[1] = v[1]*ilength;
@@ -1146,11 +1141,7 @@ skipwhite:
 		{
 			c = *data++;
 			if (c=='\"' || !c)
-			{
-				com_token[len] = 0;
-				*data_p = data;
-				return com_token;
-			}
+				goto done;
 			if (len < MAX_TOKEN_CHARS)
 			{
 				com_token[len] = c;
@@ -1171,6 +1162,7 @@ skipwhite:
 		c = *data;
 	} while (c>32);
 
+done:
 	if (len == MAX_TOKEN_CHARS)
 	{
 //		Com_Printf ("Token exceeded %i chars, discarded.\n", MAX_TOKEN_CHARS);
@@ -1287,17 +1279,6 @@ void Com_PageInMemory (byte *buffer, int size)
 
 ============================================================================
 */
-/*
-// FIXME: replace all Q_stricmp with Q_strcasecmp
-int Q_stricmp (char *s1, char *s2)
-{
-#if defined(WIN32)
-	return _stricmp (s1, s2);
-#else
-	return strcasecmp (s1, s2);
-#endif
-}
-*/
 
 int Q_strncasecmp (const char *s1, const char *s2, int n)
 {
@@ -1349,6 +1330,7 @@ void Com_sprintf (char *dest, int size, char *fmt, ...)
 // Ridah, portable strlwr()
 char *kp_strlwr( char *name )
 {
+	int i;
 	for (i=0; name[i]; i++)
 		if (name[i] >= 'A' && name[i] <= 'Z')
 			name[i] -= 'A' - 'a';
@@ -1453,7 +1435,7 @@ void Info_RemoveKey (char *s, char *key)
 
 		if (!strcmp (key, pkey) )
 		{
-			strcpy (start, s);	// remove this part
+			memmove (start, s, strlen(s) + 1);	// remove this part
 			return;
 		}
 
@@ -1581,18 +1563,15 @@ int Sys_Milliseconds()
 	}
 	curtime = timeGetTime() - base;
 #else
-	struct timeval tp;
-	static unsigned int		secbase;
+	static time_t	secbase;
+	struct timespec	tp;
 
-	gettimeofday(&tp, NULL);
-	
+	clock_gettime(CLOCK_MONOTONIC_RAW, &tp);
+
 	if (!secbase)
-	{
 		secbase = tp.tv_sec;
-		return tp.tv_usec/1000;
-	}
 
-	curtime = (tp.tv_sec - secbase)*1000 + tp.tv_usec/1000;
+	curtime = (tp.tv_sec - secbase) * 1000 + tp.tv_nsec / 1000000;
 #endif
 
 	return curtime;

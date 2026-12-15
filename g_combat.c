@@ -5,7 +5,7 @@
 #include "voice_bitch.h"
 #include "voice_punk.h"
 
-int hit;
+int hits;
 
 /*
 ============
@@ -15,37 +15,6 @@ Returns true if the inflictor can directly damage the target.  Used for
 explosions and melee attacks.
 ============
 */
-
-qboolean CanDamageThroughAlpha (trace_t trace, edict_t *targ, edict_t *inflictor, vec3_t dest)
-{
-	
-	vec3_t	dir;
-	vec3_t	alpha_start;
-	trace_t	tr;
-		
-	VectorSubtract (dest, inflictor->s.origin, dir);
-	VectorNormalize (dir);
-	VectorCopy (trace.endpos, alpha_start);
-				
-	if (trace.ent->s.renderfx2 & RF2_SURF_ALPHA)
-	{
-		VectorMA (alpha_start, 4*3, dir, alpha_start);
-	}
-	else
-	{
-		VectorMA (alpha_start, 8, dir, alpha_start);
-	}	
-	
-	if (targ->client)
-		tr = gi.trace (alpha_start, NULL, NULL, dest, NULL, MASK_SHOT);
-	else
-	tr = gi.trace (alpha_start, NULL, NULL, dest, inflictor, MASK_SHOT);
-
-	if (tr.ent == targ)
-		return true;
-	
-	return false;
-}
 
 qboolean CanDamage (edict_t *targ, edict_t *inflictor)
 {
@@ -68,70 +37,37 @@ qboolean CanDamage (edict_t *targ, edict_t *inflictor)
 		return false;
 	}
 	
-	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, targ->s.origin, inflictor, MASK_SOLID);
+	trace = AlphaTrace(inflictor->s.origin, vec3_origin, vec3_origin, targ->s.origin, inflictor, MASK_SOLID);
 	if (trace.fraction == 1.0)
 		return true;
-	else if (((trace.ent) && (trace.ent->s.renderfx2 & RF2_SURF_ALPHA)) || ((trace.contents & MASK_ALPHA))) 
-	{
-		VectorCopy (targ->s.origin, dest);
-		if (CanDamageThroughAlpha (trace, targ, inflictor, dest))
-			return true;
-	}
 
 	VectorCopy (targ->s.origin, dest);
 	dest[0] += 15.0;
 	dest[1] += 15.0;
-	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
+	trace = AlphaTrace(inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 	if (trace.fraction == 1.0)
 		return true;
-	else if (((trace.ent) && (trace.ent->s.renderfx2 & RF2_SURF_ALPHA)) || ((trace.contents & MASK_ALPHA))) 
-	{
-		VectorCopy (targ->s.origin, dest);
-		if (CanDamageThroughAlpha (trace, targ, inflictor, dest))
-			return true;
-	}
-
 
 	VectorCopy (targ->s.origin, dest);
 	dest[0] += 15.0;
 	dest[1] -= 15.0;
-	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
+	trace = AlphaTrace(inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 	if (trace.fraction == 1.0)
 		return true;
-	else if (((trace.ent) && (trace.ent->s.renderfx2 & RF2_SURF_ALPHA)) || ((trace.contents & MASK_ALPHA))) 
-	{
-		VectorCopy (targ->s.origin, dest);
-		if (CanDamageThroughAlpha (trace, targ, inflictor, dest))
-			return true;
-	}
 
-	
 	VectorCopy (targ->s.origin, dest);
 	dest[0] -= 15.0;
 	dest[1] += 15.0;
-	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
+	trace = AlphaTrace(inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 	if (trace.fraction == 1.0)
 		return true;
-	else if (((trace.ent) && (trace.ent->s.renderfx2 & RF2_SURF_ALPHA)) || ((trace.contents & MASK_ALPHA))) 
-	{
-		VectorCopy (targ->s.origin, dest);
-		if (CanDamageThroughAlpha (trace, targ, inflictor, dest))
-			return true;
-	}
-
 	
 	VectorCopy (targ->s.origin, dest);
 	dest[0] -= 15.0;
 	dest[1] -= 15.0;
-	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
+	trace = AlphaTrace(inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 	if (trace.fraction == 1.0)
 		return true;
-	else if (((trace.ent) && (trace.ent->s.renderfx2 & RF2_SURF_ALPHA)) || ((trace.contents & MASK_ALPHA))) 
-	{
-		VectorCopy (targ->s.origin, dest);
-		if (CanDamageThroughAlpha (trace, targ, inflictor, dest))
-			return true;
-	}
 
 	return false;
 }
@@ -144,41 +80,6 @@ Killed
 */
 void Killed (edict_t *targ, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point, int mdx_part, int mdx_subobject)
 {
-
-	if (hit)
-	{
-		switch (meansOfDeath)
-		{
-			case MOD_BLACKJACK:
-			case MOD_CROWBAR:
-				attacker->client->resp.fav[0]++;
-				break;
-			case MOD_PISTOL:
-			case MOD_SILENCER:
-				attacker->client->resp.fav[1]++;
-				break;
-			case MOD_SHOTGUN:
-				attacker->client->resp.fav[2]++;
-				break;
-			case MOD_MACHINEGUN:
-				attacker->client->resp.fav[3]++;
-				break;
-			case MOD_BARMACHINEGUN:
-				attacker->client->resp.fav[4]++;
-				break;
-			case MOD_G_SPLASH:
-				attacker->client->resp.fav[5]++;
-				break;
-			case MOD_ROCKET:
-			case MOD_R_SPLASH:
-				attacker->client->resp.fav[6]++;
-				break;
-			case MOD_FLAMETHROWER:
-				attacker->client->resp.fav[7]++;
-				break;
-		}
-	}
-
 	if (targ->health < -999)
 		targ->health = -999;
 
@@ -195,7 +96,6 @@ void Killed (edict_t *targ, edict_t *inflictor, edict_t *attacker, int damage, v
 	}
 
 	targ->die (targ, inflictor, attacker, damage, point, mdx_part, mdx_subobject);
-
 }
 
 
@@ -206,14 +106,6 @@ SpawnDamage
 */
 void SpawnDamage (edict_t *self, int type, vec3_t origin, vec3_t normal, int damage)
 {
-	// make sure the damage shows up where the client currently is
-	if (self->client && self->client->saved.time)
-	{
-		origin[0] += self->client->saved.origin[0] - self->s.origin[0];
-		origin[1] += self->client->saved.origin[1] - self->s.origin[1];
-		origin[2] += self->client->saved.origin[2] - self->s.origin[2];
-	}
-
 	if (damage > 127)
 		damage = 127;
 	gi.WriteByte (svc_temp_entity);
@@ -330,7 +222,7 @@ void SpawnBloodPool (edict_t *self)
 			VectorMA( tr.endpos, 0.1, tr.plane.normal, tr.endpos );	// lift it above the ground slightly
 
 		// JOSEPH 18-DEC-98
-		SurfaceSpriteEffect(SFX_SPRITE_SURF_BLOOD_POOL, 2, 2, tr.ent, tr.endpos, tr.plane.normal);
+		SurfaceSpriteEffect(SFX_SPRITE_SURF_BLOOD_POOL, 8, 8, tr.ent, tr.endpos, tr.plane.normal);
 		/*gi.WriteByte (svc_temp_entity);
 		gi.WriteByte (TE_BLOOD_POOL);
 		gi.WritePosition (tr.endpos);
@@ -382,8 +274,6 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	float		dmg;
 	vec3_t		sparkspoint;
 
-	hit = 0;
-
 	dmg = (float)abs(damage);	// tical/jjaf
 
 	if (!targ->takedamage)
@@ -399,20 +289,18 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	// knockback still occurs
 	if (!(dflags & DAMAGE_NO_PROTECTION) && (targ != attacker) && ((deathmatch_value && (teamplay->value || ((int)(dmflags->value) & (DF_MODELTEAMS/*| DF_SKINTEAMS*/))) /*|| coop->value*/)))
 	{
-		if ((OnSameTeam (targ, attacker)) && (!targ->client->pers.friendly_vulnerable))
+		if (OnSameTeam(targ, attacker) && (!targ->client || !targ->client->pers.friendly_vulnerable))
 		{
 			if ((int)(dmflags->value) & DF_NO_FRIENDLY_FIRE)
-			{
 				dmg = 0;
-			}
 			else
 				mod |= MOD_FRIENDLY_FIRE;
 		}
 		else if (attacker->client && !targ->deadflag)
-			hit = 1;
+			hits++;
 	}
 	else if (attacker->client && !targ->deadflag && targ != attacker)
-		hit = 1;
+		hits++;
 	meansOfDeath = mod;
 
 	if (dm_realmode->value == 2)
@@ -464,9 +352,12 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 //	if (!(dflags & DAMAGE_RADIUS) && (targ->svflags & SVF_MONSTER) && (attacker->client) && (!targ->enemy) && (targ->health > 0))
 //		dmg *= 2;
 
+	// no knockback if movement is disabled by a trigger_push
+	if (targ->client && targ->client->nomove)
+		dflags |= DAMAGE_NO_KNOCKBACK;
+
 	if (((dflags & DAMAGE_NO_KNOCKBACK)) || (targ->nokickbackflag))
 		knockback = 0;
-
 
 // figure momentum add
 	// JOSEPH 7-MAR-99
@@ -513,9 +404,14 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			else if (targ->client  && (attacker == targ))
 				VectorScale (dir, 128.0 * (float)knockback / mass, kvel);
 			else
+			{
 				VectorScale (dir, 500.0 * (float)knockback / mass, kvel);
+				// prevent damage from being shotgunned into the ground
+				if (kvel[2] < 0 && targ->groundentity)
+					kvel[2] = 0;
+			}
 			// END JOSEPH
-	
+
 			VectorAdd (targ->velocity, kvel, targ->velocity);
 		}
 	}
@@ -689,6 +585,20 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	//if (!(dflags & DAMAGE_NO_PROTECTION) && CheckTeamDamage (targ, attacker))
 	//	return;
 
+	// add to the damage inflicted on a player this frame
+	// the total will be turned into screen blends and view angle kicks
+	// at the end of the frame
+	if (client)
+	{
+		client->damage_armor += asave;
+		if (mod == MOD_FLAMETHROWER)
+			client->damage_flame += take*4;
+		else
+			client->damage_blood += take;
+		client->damage_knockback += knockback;
+		VectorCopy (point, client->damage_from);
+	}
+
 // do the damage
 	if (take)
 	{
@@ -751,20 +661,6 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	{
 		if (targ->pain)
 			targ->pain (targ, attacker, knockback, take, 0, 0);
-	}
-
-	// add to the damage inflicted on a player this frame
-	// the total will be turned into screen blends and view angle kicks
-	// at the end of the frame
-	if (client)
-	{
-		client->damage_armor += asave;
-		if (mod == MOD_FLAMETHROWER)
-			client->damage_flame += take*4;
-		else
-			client->damage_blood += take;
-		client->damage_knockback += knockback;
-		VectorCopy (point, client->damage_from);
 	}
 }
 
@@ -1204,8 +1100,6 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 	int			te_sparks;
 	qboolean	hasarmor = false;
 
-	hit = 0;
-
 	if (!targ->takedamage)
 		return;
 
@@ -1219,7 +1113,7 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 	// knockback still occurs
 	if (!(dflags & DAMAGE_NO_PROTECTION) && (targ != attacker) && ((deathmatch_value && (teamplay->value || ((int)(dmflags->value) & (DF_MODELTEAMS/*| DF_SKINTEAMS*/))) /*|| coop->value*/)))
 	{
-		if ((OnSameTeam (targ, attacker)) && (!targ->client->pers.friendly_vulnerable))
+		if (OnSameTeam(targ, attacker) && (!targ->client || !targ->client->pers.friendly_vulnerable))
 		{
 			if ((int)(dmflags->value) & DF_NO_FRIENDLY_FIRE)
 			{
@@ -1228,9 +1122,9 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 			else
 				mod |= MOD_FRIENDLY_FIRE;
 		} else if (attacker->client && !targ->deadflag)
-			hit = 1;
+			hits++;
 	} else if (attacker->client && !targ->deadflag && targ != attacker)
-		hit = 1;
+		hits++;
 	meansOfDeath = mod;
 
 	if (dm_realmode->value && dm_realmode->value != 2 && attacker != targ && attacker->client)
@@ -1449,11 +1343,11 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 						rval = rand();
 						
 						if (rval > 66)
-							gi.sound(targ, CHAN_BULLET, gi.soundindex("weapons/bullethit_armor1.wav"), 1, ATTN_NORM, 0);
+							gi.sound(targ, CHAN_AUTO, gi.soundindex("weapons/bullethit_armor1.wav"), 1, ATTN_NORM, 0);
 						else if (rval > 33)
-							gi.sound(targ, CHAN_BULLET, gi.soundindex("weapons/bullethit_armor2.wav"), 1, ATTN_NORM, 0);
+							gi.sound(targ, CHAN_AUTO, gi.soundindex("weapons/bullethit_armor2.wav"), 1, ATTN_NORM, 0);
 						else
-							gi.sound(targ, CHAN_BULLET, gi.soundindex("weapons/bullethit_armor3.wav"), 1, ATTN_NORM, 0);
+							gi.sound(targ, CHAN_AUTO, gi.soundindex("weapons/bullethit_armor3.wav"), 1, ATTN_NORM, 0);
 					}
 
 				}
@@ -1505,6 +1399,25 @@ void T_DamageMDX (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t d
 				}
 			}
 			
+		}
+
+		// Ridah, don't show pain skins if hit by melee weapon
+		//if ((mod != MOD_BLACKJACK) && (mod != MOD_CROWBAR))
+		if (targ->art_skins)
+		{
+			int baseskin;//, currentskin;
+			
+			baseskin = targ->s.model_parts[mdx_part].baseskin;
+			//currentskin = targ->s.model_parts[mdx_part].skinnum[mdx_subobject];
+						
+			if (targ->health < (targ->max_health * 0.5))
+			{
+				targ->s.model_parts[mdx_part].skinnum[mdx_subobject] =  baseskin + 2;
+			}
+			else if (targ->health < (targ->max_health * 0.75))
+			{
+				targ->s.model_parts[mdx_part].skinnum[mdx_subobject] =  baseskin + 1;
+			}
 		}
 
 		if (targ->health <= 0)
@@ -1632,7 +1545,7 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 						
 						if (ent->gender == GENDER_FEMALE)
 						{
-/*							if (ent->health > 80)
+							if (ent->health > 80)
 							{
 								Voice_Specific (ent, attacker, female_specific, 8);
 							}
@@ -1643,12 +1556,11 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 							else
 							{
 								Voice_Specific (ent, attacker, female_specific, 6);
-							}*/
-							Voice_Specific (ent, attacker, female_specific, 8);
+							}
 						}
 						else if (ent->gender == GENDER_MALE)
 						{
-/*							if (ent->health > 80)
+							if (ent->health > 80)
 							{
 								Voice_Specific (ent, attacker, male_specific, 12);
 							}
@@ -1659,8 +1571,7 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 							else
 							{
 								Voice_Specific (ent, attacker, male_specific, 10);
-							}*/
-							Voice_Specific (ent, attacker, male_specific, 12);
+							}
 						}
 						
 						if (ent->svflags & SVF_MONSTER)
@@ -1690,7 +1601,7 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 						{
 							if (ent->gender == GENDER_FEMALE)
 							{
-/*								if (ent->health > 80)
+								if (ent->health > 80)
 								{
 									Voice_Specific (ent, attacker, female_specific, 8);
 								}
@@ -1701,12 +1612,11 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 								else
 								{
 									Voice_Specific (ent, attacker, female_specific, 6);
-								}							*/
-								Voice_Specific (ent, attacker, female_specific, 8);
+								}
 							}
 							else if (ent->gender == GENDER_MALE)
 							{
-/*								if (ent->health > 80)
+								if (ent->health > 80)
 								{
 									Voice_Specific (ent, attacker, male_specific, 12);
 								}
@@ -1717,8 +1627,7 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 								else
 								{
 									Voice_Specific (ent, attacker, male_specific, 10);
-								}					*/
-								Voice_Specific (ent, attacker, male_specific, 12);
+								}
 							}
 	
 							if (deathmatch_value)

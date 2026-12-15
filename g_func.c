@@ -143,6 +143,10 @@ drop_node:
 
 void Move_Final (edict_t *ent)
 {
+	// correct for rounding in SV_Push
+	VectorSubtract(ent->cast_info.saved_goal, ent->s.origin, ent->moveinfo.dir);
+	ent->moveinfo.remaining_distance = VectorNormalize (ent->moveinfo.dir);
+
 	if (ent->moveinfo.remaining_distance == 0)
 	{
 		Move_Done (ent);
@@ -175,6 +179,9 @@ void Think_AccelMove (edict_t *ent);
 
 void Move_Calc (edict_t *ent, vec3_t dest, void(*func)(edict_t*))
 {
+	// retain destination for final move correction
+	VectorCopy(dest, ent->cast_info.saved_goal);
+
 	VectorClear (ent->velocity);
 	VectorSubtract (dest, ent->s.origin, ent->moveinfo.dir);
 	ent->moveinfo.remaining_distance = VectorNormalize (ent->moveinfo.dir);
@@ -409,7 +416,7 @@ void Think_AccelMove (edict_t *ent)
 	}
 
 	VectorScale (ent->moveinfo.dir, ent->moveinfo.current_speed*10, ent->velocity);
-	ent->nextthink = level.time + FRAMETIME;
+	ent->nextthink = level.time + 0.1;
 	ent->think = Think_AccelMove;
 }
 
@@ -472,7 +479,7 @@ void plat_blocked (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -1671,7 +1678,7 @@ void door_blocked  (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 		
@@ -2582,7 +2589,7 @@ void train_blocked (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -3051,7 +3058,7 @@ void train_blocked_rotating (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -3199,11 +3206,11 @@ again:
 			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
 			if (frames) frames++;
 
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;  
 		}
 		else if (remain)
@@ -3214,11 +3221,11 @@ again:
 			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
 			if (frames) frames++;
 
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;  
 		}
 		else
@@ -3258,11 +3265,11 @@ again:
 			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
 			if (frames) frames++;
 			
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;    
 		}
 		else if (remain)
@@ -3273,11 +3280,11 @@ again:
 			frames = floor((remain / self->moveinfo.speed) / FRAMETIME);	
 			if (frames) frames++;
 			
-			if (self->rotate[0]) self->avelocity[0] = (self->rotate[0] / frames)*10;	
+			if (self->rotate[0] && frames) self->avelocity[0] = (self->rotate[0] / frames) * framerate;
 				else self->avelocity[0] = 0;
-			if (self->rotate[1]) self->avelocity[1] = (self->rotate[1] / frames)*10;	
+			if (self->rotate[1] && frames) self->avelocity[1] = (self->rotate[1] / frames) * framerate;
 				else self->avelocity[1] = 0;		
-			if (self->rotate[2]) self->avelocity[2] = (self->rotate[2] / frames)*10;	
+			if (self->rotate[2] && frames) self->avelocity[2] = (self->rotate[2] / frames) * framerate;
 				else self->avelocity[2] = 0;    
 		}
 		else
@@ -3913,7 +3920,7 @@ void door_secret_blocked  (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}
@@ -4226,7 +4233,7 @@ void lift_blocked (edict_t *self, edict_t *other)
 		// give it a chance to go away on it's own terms (like gibs)
 		T_Damage (other, self, self, vec3_origin, other->s.origin, vec3_origin, 100000, 1, 0, MOD_CRUSH);
 		// if it's still there, nuke it
-		if (other)
+		if (other->inuse)
 			BecomeExplosion1 (other);
 		return;
 	}

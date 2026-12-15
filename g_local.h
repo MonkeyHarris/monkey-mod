@@ -21,15 +21,9 @@
 #include "g_ai.h"
 #include "voice.h"
 
-// kpded2 options that can be enabled via the "g_features" cvar
-#define GMF_CLIENTPOV		1	// server is able to read pov field from gclient_s struct and hide appropriate entity from client
-#define GMF_WANT_ALL_DISCONNECTS 8	// inform game DLL of disconnects (via ClientDisconnect) between level changes
-#define GMF_CLIENTTEAM		0x100	// server is able to read team field from gclient_s struct to include in Gamespy status request replies
-#define GMF_CLIENTNOENTS	0x200	// server is able to read noents field from gclient_s struct to send no entities to client
-
 // Papa 10.6.99 
 
-#define for_each_player(JOE_BLOGGS,INDEX) for(INDEX=1;INDEX<=maxclients->value;INDEX++)if((JOE_BLOGGS=&g_edicts[INDEX]) && JOE_BLOGGS->inuse && JOE_BLOGGS->client && JOE_BLOGGS->client->pers.connected)
+#define for_each_player(JOE_BLOGGS,INDEX) for(INDEX=1;INDEX<=maxclients->value;INDEX++)if((JOE_BLOGGS=&g_edicts[INDEX]) && JOE_BLOGGS->inuse && JOE_BLOGGS->client->pers.connected)
 
 // Theses are the various mode a server can be in
 
@@ -53,8 +47,8 @@
 #define FALSE				0
 
 #define NO_VOTES			0
-#define VOTE_ON_MAP			23
-#define	VOTE_ON_ADMIN		24
+#define VOTE_ON_MAP			1
+#define	VOTE_ON_ADMIN		2
 
 // vote types
 
@@ -70,19 +64,19 @@
 #define	SCOREBOARD			2
 #define	SCOREBOARD2			3
 #define	SPECTATORS			4
-#define SCORE_REJOIN		5
-#define SCORE_MAP_VOTE		6
+#define SCORE_MAP_VOTE		5
+#define SCORE_REJOIN		6
 
 // spectating types
-#define LOCKED_CHASE		0
-#define FREE_CHASE			1
-#define EYECAM_CHASE		2
+#define EYECAM_CHASE		0
+#define LOCKED_CHASE		1
+#define FREE_CHASE			2
 
 // playing types
 #define SPECTATING			1
 #define PLAYING				0
 
-#define	GAMEVERSION	"Monkey Mod v2.0"
+#define	GAMEVERSION	"Monkey Mod v2.1 beta"
 
 // protocol bytes that can be directly added to messages
 #define	svc_muzzleflash		1
@@ -149,7 +143,15 @@
 #define FL_RESPAWN				0x80000000	// used for item respawning
 
 
-#define	FRAMETIME		0.1
+extern int framerate;
+extern float frametime;
+#define	FRAMETIME		frametime
+
+// check whether the current frame (within G_RunFrame) will be sent to all clients
+#define IsKeyFrame() !((level.framenum * 10) % framerate)
+// check whether the current frame (within G_RunFrame) will be sent to a client
+#define IsDroppedFrame(e) ((level.framenum * (e)->client->framerate) % framerate)
+
 
 // memory tags to allow dynamic memory to be cleaned up
 #define	TAG_GAME	765		// clear when unloading the dll
@@ -388,7 +390,6 @@ typedef struct
 	// intermission state
 	float		intermissiontime;		// time the intermission was started
 	char		*changemap;
-	int			exitintermission;
 	vec3_t		intermission_origin;
 	vec3_t		intermission_angle;
 
@@ -417,22 +418,24 @@ typedef struct
 	int		num_light_sources;
 	// END 11-05-98
 
-	float		speaktime;
-
 // Papa 
 	int		modeset;   // what mode is the server in (see #defines)
+	int		modeframe; // framenum of the current mode 
 	int		voteset;   // was going to use this for multiple vote (map, admin, etc)
-	int		startframe; // startframe of the current mode 
-	int		voteframe;  // startframe of the vote
-	int		is_spawn;  
+	int		voteframe;  // framenum of the vote
 	int		player_num; 
 
-	// actual time this server frame started
-	int			frameStartTime;
+	int			pregameframes;
+	int			framestarttime;
+	float		lastactive;
+	float		last_talk_time;
 
-	int		lastactive;
+	char		playerskins[MAX_CLIENTS][MAX_QPATH]; // player skin configstrings
 
-	char playerskins[MAX_CLIENTS][MAX_QPATH]; // player skin configstrings
+#define EXTENDED_HUD	// enable extended per client HUD
+#ifdef EXTENDED_HUD
+	int			cs_statusbarex; // configstring index for CS_STATUSBAR extension
+#endif
 } level_locals_t;
 
 
@@ -616,16 +619,6 @@ extern	spawn_temp_t	st;
 extern	int	sm_meat_index;
 extern	int	snd_fry;
 
-
-
-
-
-/*
-extern	int	jacket_armor_index;
-extern	int	combat_armor_index;
-extern	int	body_armor_index;
-*/
-
 // Ridah, in-game effects
 //extern	int	sp_blood1;
 
@@ -682,6 +675,8 @@ extern	int	body_armor_index;
 #define MOD_SAFECAMPER			48
 #define MOD_ELECTRIC			49
 
+#define MOD_FLAMETHROWER_CASH	50
+#define MOD_ELECTRIC_CASH		51
 
 #define MOD_FRIENDLY_FIRE	0x8000000
 
@@ -753,8 +748,6 @@ extern	cvar_t	*dm_locational_damage;
 
 extern	cvar_t	*showlights;
 
-extern	cvar_t	*timescale;
-
 extern	cvar_t	*teamplay;
 extern	cvar_t	*g_cashspawndelay;
 
@@ -763,19 +756,15 @@ extern	cvar_t	*dm_realmode;
 extern	cvar_t	*g_mapcycle_file;
 // Ridah, done.
 
-extern	cvar_t	*antilag;
 extern	cvar_t	*props;
-
+extern	cvar_t	*shadows;
 extern	cvar_t	*bonus;
+extern	cvar_t	*instajump;
 
-extern	int		starttime;
+extern cvar_t	*sv_antilag;
 
 extern	qboolean	kpded2;
-
-extern void (*_GeoIP_delete)(void* gi);
-extern const char *(*_GeoIP_country_name_by_addr)(void* gi, const char *addr);
-extern void *geoip;
-extern int disable_geoip;
+extern	int			patched;
 
 #define world	(&g_edicts[0])
 
@@ -891,6 +880,7 @@ qboolean SurfaceSpriteEffect(	byte surf_sfx, byte width, byte height,
 qboolean SurfaceSpriteEffectRipple(	byte surf_sfx, byte width, byte height,
 								edict_t *impact_ent, vec3_t pos, vec3_t normal );
 
+trace_t AlphaTrace(vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *passent, int contentmask);
 
 // done.
 
@@ -1043,7 +1033,7 @@ void fire_rat (edict_t *self, vec3_t start, vec3_t forward, int damage);
 // END JOSEPH
 
 //
-// g_client.c
+// p_client.c
 //
 void respawn (edict_t *ent);
 void BeginIntermission (edict_t *targ);
@@ -1052,8 +1042,11 @@ void InitClientPersistant (gclient_t *client);
 void InitClientResp (gclient_t *client);
 void InitBodyQue (void);
 void ClientBeginServerFrame (edict_t *ent);
+void LookAtKiller(edict_t *self, edict_t *inflictor, edict_t *attacker);
 
+char *ChatName(char *name);
 void ClientRejoin(edict_t *ent, qboolean rejoin);
+void ClientKick(edict_t *ent, const char *reason);
 void DropCash(edict_t *self);
 
 // RAFAEL
@@ -1153,8 +1146,7 @@ void CheckAllPlayersSpawned ();
 void CheckIdleMatchSetup ();
 void CheckEndMatch ();
 void CheckVote();
-void CheckEndVoteTime ();
-void CheckEndTime();
+qboolean CheckExitLevel();
 void MatchEnd();
 qboolean ResetServer (qboolean ifneeded);
 int CheckNameBan (char *name);
@@ -1164,24 +1156,6 @@ void UpdateTeams();
 void UpdateScore();
 void UpdateTime();
 edict_t *GetAdmin();
-
-//
-// unlagged.c
-//
-void G_ResetHistory( edict_t *ent );
-void G_StoreHistory( edict_t *ent );
-void G_DoTimeShiftFor( edict_t *ent );
-void G_UndoTimeShiftFor( edict_t *ent );
-void G_UnTimeShiftClient( edict_t *ent );
-
-#define NUM_CLIENT_HISTORY 6
-
-// everything we need to know to backward reconcile
-typedef struct {
-	vec3_t		mins, maxs;
-	vec3_t		origin;
-	int			time;
-} clientHistory_t;
 
 
 
@@ -1206,10 +1180,9 @@ typedef struct
 	char		userinfo[MAX_INFO_STRING];
 	char		netname[16];
 	int			hand;
-	int			version;		// collected from Userinfo, used to determine
+	int			screenwidth;
 
-	int			connected;			// a loadgame will leave valid entities that
-									// just don't have a connection yet
+	int			connected;
 
 	// values saved and restored from edicts when changing levels
 	int			health;
@@ -1253,7 +1226,10 @@ typedef struct
 	float		timeatsafe;		// record how long we've been standing at the safe
 	int			friendly_vulnerable;
 
-// everything above is reset at respawn, everything below isn't ("team" must be 1st)
+// everything above is reset at respawn, everything below isn't ("version" must be 1st)
+
+	int			version;
+	int			patched;		// patch version
 
 	int			team;
 
@@ -1261,15 +1237,14 @@ typedef struct
 	int			spectator;  // is the player a spectator?
 
 	char		ip[32];
+	char		country[32];
 	char		rconx[32];
-	const char*	country;
 
-	int			lastpacket;
+	float		idle;
+	float		nocontact;
 	int			polyblender;
 	int			mute;
-	int			noantilag;
-
-	int			anonwarn;
+	int			lasercolor;
 } client_persistant_t;
 
 // client data that stays across deathmatch respawns
@@ -1289,18 +1264,23 @@ typedef struct
 
 	int			vote;  // stores the player's vote
 
-	int			switch_teams_frame;  // slow down how fast a player can switch teams
-	int			name_change_frame;
-	int			scoreboard_frame;
+	float		switch_teams_time;  // slow down how fast a player can switch teams
+	float		name_change_time;
+	float		scoreboard_time;
+	float		login_time;
 
-	int			check_idle;
-	int			checkdelta, checkpvs, checktime, checktex, checkfoot, checkmouse;
+	float		checktime;
+	int			checknum;
 
 	int			kickdelay;
-	char		*kickmess;
+	const char	*kickreason;
 
-#define TEXTBUFSIZE 2048
-	char		textbuf[TEXTBUFSIZE];
+	int			ready;
+	int			soundplayed;
+
+#ifdef EXTENDED_HUD
+	char		exhud[(CS_SERVER_VERSION - CS_STATUSBAR) * MAX_QPATH]; // extended HUD contents
+#endif
 } client_respawn_t;
 
 // this structure is cleared on each PutClientInServer(),
@@ -1315,6 +1295,7 @@ struct gclient_s
 	int				pov;			// who's eyes we're looking through (eyecam chase)
 	int				team;			// sent to server browsers
 	qboolean		noents;			// remove all entities from view
+	int				framerate;		// client's framerate
 
 	// private to game
 	client_persistant_t	pers;
@@ -1343,8 +1324,6 @@ struct gclient_s
 	int			damage_knockback;	// impact damage
 	vec3_t		damage_from;		// origin for vector calculation
 
-	float		killer_yaw;			// when dead, look at killer
-
 	weaponstate_t	weaponstate;
 	vec3_t		kick_angles;	// weapon kicks
 	vec3_t		kick_origin;
@@ -1357,7 +1336,7 @@ struct gclient_s
 	vec3_t		damage_blend;
 	vec3_t		v_angle;			// aiming direction
 	float		bobtime;			// so off-ground doesn't change it
-	vec3_t		oldviewangles;
+	vec3_t		oldviewangles[8];
 	vec3_t		oldvelocity;
 
 	float		next_drown_time;
@@ -1403,7 +1382,7 @@ struct gclient_s
 
 	float		respawn_time;		// can respawn when time > this
 
-	qboolean	flashlight;
+	edict_t		*flashlight;
 
 	// Ridah	
 	float		jetpack_power;		// recharges at 0.5 per second (while not in use), uses at 1.0 per second, maxes at 5.0 seconds of power
@@ -1413,28 +1392,38 @@ struct gclient_s
 	qboolean	reload_weapon;
 	int			clip_index;
 
-	float		last_wave;
-
 	// chase
 	edict_t		*chase_target;
+	int			chase_mode;
+	float		chase_dist;
+	float		chase_height;
+	float		chase_savedfov;
+	qboolean	chase_keydown;
 
-	// snap, for new chasecam mode(s)
-	int			chasemode;
-	int			chase_frame;
-	player_state_t prechase_ps;
+	qboolean	camera_switch;
 
 	//	Snap, bunnyhop
-	int			land_framenum;
-	int			strafejump_count;
-	int			firstjump_frame;
+	float		land_time;
 
-	int			move_frame;
-	int			fakeThief;
+	// frag/deposit messages
+	float		message_time;
+	char		*message_name;
+	int			message_count;
+	qboolean	message_bonus;
+
+	// deathcam
+	float		killer_yaw;			// when dead, look at killer
+	edict_t		*killer;
+	float		dead_time;
+
+	int			framehold;
+	float		move_time;
+	qboolean	nomove;
+	qboolean	canattack;
+	qboolean	attacked;
+	qboolean	taunted;
+	int			stolen;
 	int			mapvote;
-
-	int			historyHead;	// the head of the history queue
-	clientHistory_t	history[NUM_CLIENT_HISTORY]; // the history queue
-	clientHistory_t	saved;		// the client's saved position
 };
 
 
@@ -1558,6 +1547,8 @@ struct edict_s
 	int			gib_health;
 	int			deadflag;
 	qboolean	show_hostile;
+
+	float		powerarmor_time;
 
 	char		*map;			// target_changelevel
 
@@ -1772,7 +1763,7 @@ struct edict_s
 	int			health_threshold3;
 	char		*health_target3;
 
-	int			launch_delay; // missile launch delay
+	float		launch_delay; // missile launch delay
 };
 
 // RAFAEL
@@ -1805,9 +1796,7 @@ extern	object_bounds_t	*g_objbnds[MAX_OBJECT_BOUNDS];
 
 
 extern char maplist[1024][32];
-
-extern int vote_set[9];        // stores votes for next map
-extern int num_vote_set;
+extern int mapsize[1024];
 
 extern char admincode[16];		 // the admincode
 extern char default_map[32];
@@ -1821,44 +1810,34 @@ extern char default_dm_realmode[16];
 extern char default_anti_spawncamp[16];
 extern char default_bonus[16];
 extern char map_list_filename[32];
-extern char ban_name_filename[32];
-extern char ban_ip_filename[32];
 extern int allow_map_voting;
+extern int map_voting_size;
 extern int wait_for_players;
 extern int disable_admin_voting;
-extern int scoreboard_first;
-extern int fph_scoreboard;
+extern int pregametime;
 extern int num_maps;
-extern int num_netnames;
-extern int num_ips;
 
 extern int fixed_gametype;
 extern int enable_password;
-extern char rconx_file[32];
-extern int num_rconx_pass;
 extern int keep_admin_status;
 extern int default_random_map;
-extern int disable_anon_text;
 extern int disable_curse;
 extern int unlimited_curse;
+extern int pickup_sounds;
 extern int enable_killerhealth;
 
-typedef struct   // Message of the Day
-{
-	char textline[100];
-} MOTD_t;
-
-extern MOTD_t	MOTD[20];
-extern int		num_MOTD_lines;
+// Message of the Day
+extern char MOTD[20][80];
+extern int num_MOTD_lines;
 
 typedef struct // stores player info if they disconnect
 {
 	char player[MAX_QPATH];
 	int frags;
-	int	deposits, stole;
-	int	team;
-	int	time;
-	int	accshot, acchit, fav[8];
+	int deposits, stole;
+	int team;
+	int time;
+	int accshot, acchit, fav[8];
 } player_t;
 
 extern player_t playerlist[64];
@@ -1868,20 +1847,29 @@ typedef struct  // ban lists
 	char value[32];
 } ban_t;
 
-extern ban_t	netname[100];
-extern ban_t	ip[100];
+extern char ban_name_filename[32];
+extern ban_t ban_name[100];
+extern int num_ban_names;
+extern char ban_ip_filename[32];
+extern ban_t ban_ip[100];
+extern int num_ban_ips;
 
-extern ban_t	rconx_pass[100];
+extern char rconx_file[32];
+extern ban_t rconx_pass[100];
+extern int num_rconx_pass;
+
+extern int vote_set[9];
+extern int num_vote_set;
+extern qboolean vote_nopic[9];
+extern int vote_winner;
+
+extern int next_random_mode;
 
 #define TEAMNAME "teams"
 #define SCORENAME "scores"
 #define TIMENAME "time"
 
 extern char cmd_check[8];
-
-void cprintf(edict_t *ent, int printlevel, char *fmt, ...);
-
-#define KICKENT(ent,mess) {ent->client->resp.kickmess=mess;ent->client->resp.kickdelay=2;}
 
 /*
 	The Kingpin client can download models/skins/maps/textures but its support for
@@ -1892,4 +1880,4 @@ void cprintf(edict_t *ent, int printlevel, char *fmt, ...);
 	the "dlindex" macro) to add any other files to the downloadable list (only files
 	starting with "/pics/" will be added to the image list).
 */
-#define dlindex(file) {if (kpded2) gi.imageindex(file);}
+static __inline void dlindex(char *file) { if (kpded2) gi.imageindex(file); }

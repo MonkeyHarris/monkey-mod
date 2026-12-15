@@ -1,9 +1,7 @@
 #include "g_local.h"
 
 char maplist[1024][32];
-
-int vote_set[9];        // stores votes for next map
-int num_vote_set;
+int mapsize[1024];
 
 char admincode[16];		 // the admincode
 char default_map[32];    // default settings
@@ -17,40 +15,47 @@ char default_anti_spawncamp[16];
 char default_dm_realmode[16];
 char default_bonus[16];
 char map_list_filename[32];
-char ban_name_filename[32];
-char ban_ip_filename[32];
 int allow_map_voting;
+int map_voting_size;
 int wait_for_players;
 int disable_admin_voting;
-int fph_scoreboard;
+int pregametime;
 int num_maps;
-int num_netnames;
-int num_ips;
 
 int fixed_gametype;
 int enable_password;
-char rconx_file[32];
-int num_rconx_pass;
 int keep_admin_status;
 int default_random_map;
-int disable_anon_text;
 int disable_curse;
 int unlimited_curse;
+int pickup_sounds;
 int enable_killerhealth;
 
-MOTD_t	MOTD[20];
-int		num_MOTD_lines;
+char MOTD[20][80];
+int num_MOTD_lines;
 
 player_t playerlist[64];
 
-ban_t	netname[100];
-ban_t	ip[100];
+char ban_name_filename[32];
+ban_t ban_name[100];
+int num_ban_names;
+char ban_ip_filename[32];
+ban_t ban_ip[100];
+int num_ban_ips;
 
-ban_t	rconx_pass[100];
+char rconx_file[32];
+ban_t rconx_pass[100];
+int num_rconx_pass;
+
+int vote_set[9];
+int num_vote_set;
+qboolean vote_nopic[9];
+int vote_winner;
+
+int next_random_mode = -1;
 
 int manual_tagset = 0;
 int team_startcash[2] = {0, 0};
-
 
 edict_t *GetAdmin()
 {
@@ -72,7 +77,8 @@ edict_t *GetAdmin()
 //
 //===============================================================
 
-void MatchSetup () // Places the server in prematch mode
+// Places the server in prematch mode
+void MatchSetup ()
 {
 	edict_t		*self;
 	int			i;
@@ -82,12 +88,12 @@ void MatchSetup () // Places the server in prematch mode
 
 	level.intermissiontime = 0;
 	level.modeset = MATCHSETUP;
-	level.startframe = level.framenum;
+	level.modeframe = 0;
 
 	for_each_player (self,i)
 	{
 		self->client->showscores = SCOREBOARD;
-		self->client->resp.scoreboard_frame = 0;
+		self->client->resp.scoreboard_time = 0;
 		ClientBeginDeathmatch( self );
 	}
 
@@ -96,9 +102,13 @@ void MatchSetup () // Places the server in prematch mode
 	
 }
 
-qboolean ResetServer (qboolean ifneeded) // completely resets the server including map
+// completely resets the server including map
+qboolean ResetServer (qboolean ifneeded)
 {
 	char command[64];
+
+	// refresh config
+	LoadConfig();
 
 	// these things don't need a restart
 	if (default_dmflags[0])
@@ -122,7 +132,7 @@ qboolean ResetServer (qboolean ifneeded) // completely resets the server includi
 		setTeamName(2, "Nikki's Boyz");
 	}
 
-	// these do
+	// these do need a restart
 	if (ifneeded
 		&& !(default_teamplay[0] && strcmp(teamplay->string, default_teamplay))
 		&& !(default_dm_realmode[0] && strcmp(dm_realmode->string, default_dm_realmode)))
@@ -141,7 +151,8 @@ qboolean ResetServer (qboolean ifneeded) // completely resets the server includi
 	return true;
 }
 
-void MatchStart()  // start the match
+// start the match
+void MatchStart()
 {
 	int			i;
 	edict_t		*ent;
@@ -149,7 +160,7 @@ void MatchStart()  // start the match
 	level.intermissiontime = 0;
 	level.player_num = 0;
 	level.modeset = MATCHCOUNT;
-	level.startframe = level.framenum;
+	level.modeframe = 0;
 	gi.bprintf (PRINT_HIGH,"COUNTDOWN STARTED. 15 SECONDS TO MATCH.\n");
 	team_cash[1] = team_startcash[0];
 	team_cash[2] = team_startcash[1];
@@ -160,9 +171,8 @@ void MatchStart()  // start the match
 
 	for_each_player (ent, i)
 	{
-		ent->client->resp.check_idle = level.framenum;
 		ent->client->resp.time = 0;
-		ent->client->resp.scoreboard_frame = 0;
+		ent->client->resp.scoreboard_time = 0;
 		ent->client->pers.bagcash = 0;
 		ent->client->resp.deposited = 0;
 		ent->client->resp.stole = 0;
@@ -176,7 +186,7 @@ void MatchStart()  // start the match
 	}
 
 	gi.WriteByte(svc_stufftext);
-	gi.WriteString("play world/cypress3.wav\n");
+	gi.WriteString("play world/cypress3\n");
 	gi.multicast(vec3_origin, MULTICAST_ALL);
 
 	// turn back on any sounds that were turned off during intermission
@@ -188,59 +198,14 @@ void MatchStart()  // start the match
 	}
 }
 
-
-void SpawnPlayers ()  // spawn players - 2 per server frame (1 per team) in hopes of reducing overflows
-{
-	edict_t		*self;
-	int			i, c;
-	int			team1,team2;
-
-	team1 = false;
-	team2 = false;
-
-	for (c=i=0; i<maxclients->value; i++)
-	{
-		self = g_edicts + 1 + i;
-		if (!self->inuse || self->client->resp.is_spawn)
-			continue;
-		if (self->client->pers.spectator == SPECTATING)
-			continue;
-		if (teamplay->value)
-		{
-			if ((self->client->pers.team == 1) && (!team1))
-			{
-				team1 = true;
-				ClientBeginDeathmatch( self );
-				self->client->resp.is_spawn = true;
-				if (++c == 2) break;
-			}
-			if ((self->client->pers.team == 2) && (!team2))
-			{
-				team2 = true;
-				ClientBeginDeathmatch( self );
-				self->client->resp.is_spawn = true;
-				if (++c == 2) break;
-			}
-		}
-		else
-		{
-			ClientBeginDeathmatch( self );
-			self->client->resp.is_spawn = true;
-			if (++c == 2) break;
-		}
-	}
-	if (!c)
-		level.is_spawn = true;
-}
-
-void Start_Match () // Starts the match
+// Starts the match
+void Start_Match ()
 {
 	edict_t		*self;
 	int			i;
 
 	level.modeset = MATCHSPAWN;
-	level.startframe = level.framenum;
-	level.is_spawn = false;
+	level.modeframe = 0;
 	for_each_player(self, i)
 	{
 		gi.centerprintf(self, "The match has begun!");
@@ -249,18 +214,18 @@ void Start_Match () // Starts the match
 	gi.dprintf("The match has begun!\n");
 
 	gi.WriteByte(svc_stufftext);
-	gi.WriteString("play world/pawnbuzz_out.wav\n");
+	gi.WriteString("play world/pawnbuzz_out\n");
 	gi.multicast(vec3_origin, MULTICAST_ALL);
 }
 
-void Start_Pub () // Starts a public game
+// Starts a public game
+void Start_Pub ()
 {
 	edict_t		*self;
 	int			i;
 
 	level.modeset = PUBLICSPAWN;
-	level.startframe = level.framenum;
-	level.is_spawn = false;
+	level.modeframe = 0;
 	for_each_player(self,i)
 	{
 		gi.centerprintf(self, "Let the fun begin!");
@@ -269,76 +234,65 @@ void Start_Pub () // Starts a public game
 	gi.dprintf("Let the fun begin!\n");
 
 	gi.WriteByte(svc_stufftext);
-	gi.WriteString("play world/pawnbuzz_out.wav\n");
+	gi.WriteString("play world/pawnbuzz_out\n");
 	gi.multicast(vec3_origin, MULTICAST_ALL);
 }
 
-void SetupMapVote () // sets up the vote options for the next map
-{
-	int		i, j, k;
-	int		unique;
-	int		selection;
-	
-	// find current map index
-	i = 0;
-	vote_set[0] = -1;
-	while (i < num_maps) 
-	{	
-		if (Q_stricmp (maplist[i], level.mapname) == 0)
-		{
-			vote_set[0] = i;
-			break;
-		}
-		i++;
-	}
-
-	if (num_maps < 9) // less than 9 maps found, just display them all
-	{
-		i = vote_set[0];
-		for (j=1; j<=num_maps; j++)
-		{
-			i++;
-			if (i == num_maps)
-				i=0;
-			vote_set[j] = i;
-		}
-		num_vote_set = num_maps;
-		return;
-	}
-
-	for (i=1; i<9; i++)
-	{
-		unique = false;
-		while (!unique)
-		{		
-			selection = rand() % num_maps;
-			vote_set[i] = selection;
-			unique = true;
-			for (k=0; k<i; k++)
-				if (vote_set[i] == vote_set[k])
-				{
-					unique = false;
-					break;
-				}
-		}
-	}
-
-	num_vote_set = 8;
-}
-
-void MatchEnd () // end of the match
+// end of the match
+void MatchEnd ()
 {
 	level.modeset = MATCHSETUP;
-	level.startframe = level.framenum;
+	level.modeframe = 0;
 
 	BeginIntermission(NULL);
 }
 
-void CheckAllPlayersSpawned () // when starting a match this function is called until all the players are in the game
+// when starting a match this function is called until all the players are in the game
+// spawn players 4 per server frame (2 per team) in hopes of reducing overflows
+void CheckAllPlayersSpawned ()
 {
-	level.startframe = level.framenum; // delay clock until all players have spawned
-	SpawnPlayers ();
-	if (level.is_spawn)
+	edict_t		*self;
+	int			i, c;
+	int			team1, team2;
+
+	level.modeframe = 0; // delay clock until all players have spawned
+
+	if (!IsKeyFrame())
+		return;
+
+	for (team2 = team1 = c = i = 0; i < maxclients->value; i++)
+	{
+		self = g_edicts + 1 + i;
+		if (!self->inuse || self->client->resp.is_spawn)
+			continue;
+		if (self->client->pers.spectator == SPECTATING)
+			continue;
+		if (teamplay->value)
+		{
+			if (self->client->pers.team == 1 && team1 < 2)
+			{
+				team1++;
+				ClientBeginDeathmatch(self);
+				self->client->resp.is_spawn = true;
+				if (++c == 4) break;
+			}
+			if (self->client->pers.team == 2 && team2 < 2)
+			{
+				team2++;
+				ClientBeginDeathmatch(self);
+				self->client->resp.is_spawn = true;
+				if (++c == 4) break;
+			}
+		}
+		else
+		{
+			ClientBeginDeathmatch(self);
+			self->client->resp.is_spawn = true;
+			if (++c == 4) break;
+		}
+	}
+
+	if (!c)
 	{
 		if (level.modeset == MATCHSPAWN)
 			level.modeset = MATCH;
@@ -347,7 +301,8 @@ void CheckAllPlayersSpawned () // when starting a match this function is called 
 	}
 }
 
-void CheckIdleMatchSetup () // restart the server if its empty in matchsetup mode
+// restart the server if its empty in matchsetup mode
+void CheckIdleMatchSetup ()
 {
 	int		count = 0;
 	int		i;
@@ -359,53 +314,73 @@ void CheckIdleMatchSetup () // restart the server if its empty in matchsetup mod
 		ResetServer (false);
 }
 
-void CheckStartMatch () // 15 countdown before matches
+// 15s countdown before matches
+void CheckStartMatch ()
 {
-	int framenum = level.framenum - level.startframe;
-	if (framenum >= 150)
+	if (level.modeframe >= 15 * framerate)
 	{
 		Start_Match ();
 		return;
 	}
 
-	if ((framenum % 10 == 0 ) && (framenum > 99))
+	if (level.modeframe / framerate > 10 && !(level.modeframe % framerate))
 	{
-//		gi.bprintf(PRINT_HIGH,"The match will start in %d seconds\n", (150 - framenum) / 10);
 		gi.WriteByte(svc_stufftext);
-		gi.WriteString("play world/pawnomatic/menubuzz.wav\n");
+		gi.WriteString("play world/pawnomatic/menubuzz\n");
 		gi.multicast(vec3_origin, MULTICAST_ALL);
 	}
 }
 
-void CheckStartPub () // 35 second countdown before server starts
+// countdown before public game starts
+void CheckStartPub ()
 {
-	if (level.framenum >= 350)
+	level.pregameframes--;
+	if (level.pregameframes <= 0)
 	{
 		Start_Pub ();
 		return;
 	}
 
-	if ((level.framenum % 10 == 0 ) && (level.framenum > 309))
+	// start sooner if all players are ready
+	if (level.pregameframes > 4 * framerate)
 	{
-//		gi.bprintf(PRINT_HIGH,"The game will start in %d seconds\n", (350 - level.framenum) / 10);
+		int i, ready = 0;
+		for (i=1; i<=maxclients->value; i++)
+		{
+			edict_t	*ent = g_edicts + i;
+			if (ent->client->pers.connected && !ent->client->pers.spectator)
+			{
+				if (!ent->inuse || !ent->client->resp.ready)
+					return;
+				ready++;
+			}
+		}
+		if (ready)
+			level.pregameframes = 4 * framerate;
+	}
+
+	if (level.pregameframes <= 4 * framerate && !(level.pregameframes % framerate))
+	{
 		gi.WriteByte(svc_stufftext);
-		gi.WriteString("play world/pawnomatic/menubuzz.wav\n");
+		gi.WriteString("play world/pawnomatic/menubuzz\n");
 		gi.multicast(vec3_origin, MULTICAST_ALL);
 	}
 }
 
 void getTeamTags();
 
-void CheckEndMatch () // check if time,frag,cash limits have been reached in a match
+// check if time,frag,cash limits have been reached in a match
+void CheckEndMatch ()
 {
 	int		i;
-	int		count = 0;
+	int		count;
 	edict_t	*doot;
 
     // snap - team tags
-	if (!manual_tagset && (level.framenum % 100) == 0)
+	if (!manual_tagset && (level.framenum % (10 * framerate)) == 0)
 		getTeamTags();
 
+	count = 0;
 	for_each_player (doot, i)
 		count++;
 	if (count == 0)
@@ -414,7 +389,7 @@ void CheckEndMatch () // check if time,frag,cash limits have been reached in a m
 		return;
 	}
 
-	if ((int)teamplay->value == 1)
+	if (teamplay->value == 1)
 	{
 		if ((int)cashlimit->value)
 		{
@@ -436,48 +411,53 @@ void CheckEndMatch () // check if time,frag,cash limits have been reached in a m
 		}
 	}
 
-	if ((int)timelimit->value)
+	if ((int)timelimit->value && level.modeframe)
 	{
-		if (level.framenum > (level.startframe + ((int)timelimit->value) * 600 - 1))
+		if (level.modeframe >= (int)timelimit->value * 60 * framerate)
 		{
 			gi.bprintf (PRINT_HIGH, "Timelimit hit.\n");
 			MatchEnd();
-			return;
 		}
-		if (((level.framenum - level.startframe ) % 10 == 0 ) && (level.framenum > (level.startframe + (((int)timelimit->value  * 600) - 155))))  
+		else if ((level.modeframe % framerate) == 0)
 		{
-			gi.bprintf(PRINT_HIGH, "The match will end in %d seconds\n", (((int)timelimit->value * 600) + level.startframe - level.framenum ) / 10);
-			return;
+			if (level.modeframe / framerate >= (int)timelimit->value * 60 - 15)
+				gi.bprintf(PRINT_HIGH, "The match will end in %d seconds\n", (int)timelimit->value * 60 - level.modeframe / framerate);
+			else if ((level.modeframe % (60 * framerate)) == 0 && level.modeframe / (60 * framerate) >= (int)timelimit->value - 5)
+				gi.bprintf(PRINT_HIGH, "The match will end in %d minutes\n", (int)timelimit->value - level.modeframe / (60 * framerate));
 		}
-		if (((level.framenum - level.startframe ) % 600 == 0 ) && (level.framenum > (level.startframe + (((int)timelimit->value * 600) - 3000))))  
-		{
-			gi.bprintf(PRINT_HIGH, "The match will end in %d minutes\n", (((int)timelimit->value * 600) + level.startframe - level.framenum ) / 600);
-			return;
-		}
-		if ((((int)timelimit->value * 600) - (level.framenum - level.startframe) ) % 3000 == 0 )
-			gi.bprintf(PRINT_HIGH, "The match will end in %d minutes\n", (((int)timelimit->value * 600) + level.startframe - level.framenum ) / 600);
 	}
 }
 
-void CheckEndVoteTime () // check the timelimit for voting next level/start next map
+// check if it's time for the next map
+qboolean CheckExitLevel()
 {
-	int		i, count = 0, votes[9];
-	edict_t *player;
-	char	command[64];
+	int		i, count, votes[9];
 
-	memset (&votes, 0, sizeof(votes));
-	for_each_player(player, i)
+	if (level.modeset == ENDGAME)
+		return (level.modeframe >= 20 * framerate);
+
+	if (vote_winner)
+		return (level.modeframe >= 31 * framerate);
+
+	memset(&votes, 0, sizeof(votes));
+	count = 0;
+	for (i = 1; i <= maxclients->value; i++)
 	{
-		count++;
-		votes[player->client->mapvote]++;
+		edict_t	*ent = g_edicts + i;
+		if (ent->client->pers.connected)
+		{
+			count++;
+			if (ent->inuse)
+				votes[ent->client->mapvote]++;
+		}
 	}
-	if (!count && level.framenum > (level.lastactive + 30))
+	if (!count && level.time - level.lastactive >= 3)
 	{
 		if (ResetServer(true))
-			return;
+			return false;
 		if (wait_for_players)
 		{
-			level.startframe = level.framenum;
+			level.modeframe = 0;
 			level.player_num = 0;
 			if (team_cash[1] || team_cash[2])
 			{
@@ -492,38 +472,29 @@ void CheckEndVoteTime () // check the timelimit for voting next level/start next
 		}
 	}
 
-	if (level.framenum > (level.startframe + 300))
+	if (level.modeframe == 30 * framerate)
 	{
-		int		wining_map = 1;
-		for (i = 1; i < 9 ; i++)
+		vote_winner = 1;
+		for (i = 2; i <= num_vote_set; i++)
 		{
-			if (votes[i] > votes[wining_map])
-				wining_map = i;
+			if (votes[i] > votes[vote_winner])
+				vote_winner = i;
 		}
-		Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", maplist[vote_set[wining_map]]);
-		gi.AddCommandString (command);
+		level.changemap = maplist[vote_set[vote_winner]];
 	}
+
+	return false;
 }
 
-void CheckEndTime()
+// check the timelimit for an admin or map vote
+void CheckVote()
 {
-	if (level.framenum > (level.startframe + 200))
-		level.exitintermission = true;
-}
-
-void CheckVote() // check the timelimit for an admin or map vote
-{
-	if (level.framenum >= (level.voteframe + 900))
+	level.voteframe++;
+	if (level.voteframe == 50 * framerate)
+		gi.bprintf(PRINT_HIGH, "10 seconds left for voting\n");
+	else if (level.voteframe >= 60 * framerate)
 	{
-		switch (level.voteset)
-		{
-			case VOTE_ON_ADMIN:
-				gi.bprintf(PRINT_HIGH, "The request for admin has failed\n");
-				break;
-			case VOTE_ON_MAP:
-				gi.bprintf(PRINT_HIGH, "The request for a map change has failed\n");
-				break;
-		}
+		gi.bprintf(PRINT_HIGH, "The vote failed\n");
 		level.voteset = NO_VOTES;
 	}
 }
@@ -535,9 +506,9 @@ int	CheckNameBan (char *name)
 
 	strncpy(n, name, sizeof(n)-1);
 	kp_strlwr(n);
-	for (i=0; i<num_netnames; i++)
+	for (i=0; i<num_ban_names; i++)
 	{
-		if (strstr(n, netname[i].value))
+		if (strstr(n, ban_name[i].value))
 			return true;
 	}
 	return false;
@@ -548,18 +519,18 @@ int	CheckPlayerBan (char *userinfo)
 	char	*value;
 	int		i;
 
-	if (num_netnames)
+	if (num_ban_names)
 	{
 		value = Info_ValueForKey (userinfo, "name");
 		if (CheckNameBan(value))
 			return true;
 	}
 
-	if (num_ips)
+	if (num_ban_ips)
 	{
 		value = Info_ValueForKey (userinfo, "ip");
-		for (i=0; i<num_ips; i++)
-			if (!strncmp(value, ip[i].value, strlen(ip[i].value)))
+		for (i=0; i<num_ban_ips; i++)
+			if (!strncmp(value, ban_ip[i].value, strlen(ban_ip[i].value)))
 				return true;
 	}
 
@@ -586,20 +557,14 @@ void UpdateTime()
 	if (level.lastactive < 0)
 		strcpy(buf, "waiting");
 	else if (level.modeset == MATCHCOUNT)
-	{
-		int t =	((150 - (level.framenum - level.startframe)) / 10);
-		sprintf(buf, "start in %d", t);
-	}
+		sprintf(buf, "start in %d", 15 - (int)(level.modeframe * FRAMETIME));
 	else if (level.modeset == PREGAME)
-	{
-		int t = ((350 -  level.framenum ) / 10);
-		sprintf(buf, "start in %d", t);
-	}
+		sprintf(buf, "start in %d", (int)ceil(level.pregameframes * FRAMETIME));
 	else if ((level.modeset == MATCH || level.modeset == PUBLIC))
 	{
 		if ((int)timelimit->value)
 		{
-			int t = ((((int)timelimit->value * 600) + level.startframe - level.framenum ) / 10);
+			int t = (int)timelimit->value * 60 - (int)(level.modeframe * FRAMETIME);
 			if (t > 0)
 				sprintf(buf, "%d:%02d", t / 60, t % 60);
 		}
@@ -609,7 +574,6 @@ void UpdateTime()
 	gi.cvar_set(TIMENAME, buf);
 }
 
-/////////////////////////////////////////////////////
 // snap - team tags
 void setTeamName (int team, char *name) // tical's original code :D
 { 
@@ -722,4 +686,267 @@ void getTeamTags()
 	setTeamName(1, teamTagsFound[0] == TRUE ? teamTag[0] : "Dragons");
 	setTeamName(2, teamTagsFound[1] == TRUE ? teamTag[1] : "Nikki's Boyz");
 	UpdateTeams();
+}
+
+
+#define IDBSPHEADER	(('P'<<24)+('S'<<16)+('B'<<8)+'I')
+#define BSPVERSION	38
+#define	MAX_LUMPS	19
+
+typedef struct
+{
+	int	fileofs;
+	int	filelen;
+} lump_t;
+
+typedef struct
+{
+	int		ident;
+	int		version;
+	lump_t		lumps[MAX_LUMPS];
+} dheader_t;
+
+int GetMapSize(const char *map)
+{
+	FILE*	infile = NULL;
+	cvar_t	*game_dir;
+	dheader_t		header;
+	char	*entities, *p;
+	vec3_t	pt[200], v;
+	int		pts, i, j;
+	float	size, levels, minh, maxh;
+
+	game_dir = gi.cvar("game", "", 0);
+	if (game_dir->string[0])
+		infile = fopen(va("%s/maps/%s.bsp", game_dir->string, map), "rb");
+	if (!infile)
+	{
+		infile = fopen(va("main/maps/%s.bsp", map), "rb");
+		if (!infile)
+		{
+			// precalculated values for maps in pak0.pak
+			if (!Q_stricmp(map, "kpdm1")) return 51293;
+			if (!Q_stricmp(map, "kpdm2")) return 41122;
+			if (!Q_stricmp(map, "kpdm3")) return 33928;
+			if (!Q_stricmp(map, "kpdm4")) return 48418;
+			if (!Q_stricmp(map, "kpdm5")) return 43844;
+			if (!Q_stricmp(map, "team_pv")) return 66382;
+			if (!Q_stricmp(map, "team_rc")) return 71503;
+			if (!Q_stricmp(map, "team_sr")) return 68413;
+			return 0;
+		}
+	}
+
+	fread(&header, sizeof(header), 1, infile);
+	if (header.ident != IDBSPHEADER || header.version != BSPVERSION)
+	{
+		fclose(infile);
+		return 0;
+	}
+	entities = gi.TagMalloc(header.lumps[0].filelen + 1, TAG_LEVEL), *p;
+	if (!entities)
+	{
+		fclose(infile);
+		return 0;
+	}
+	fseek(infile, header.lumps[0].fileofs, SEEK_SET);
+	fread(entities, header.lumps[0].filelen, 1, infile);
+	entities[header.lumps[0].filelen] = 0;
+	fclose(infile);
+
+	// get position of all spawnpoints and touchable entities
+	pts = 0;
+	minh = 99999;
+	maxh = -99999;
+	p = entities;
+	while (p = strchr(p, '{'))
+	{
+		char *e = strchr(p, '}');
+		if (!e)
+			break;
+		*e = 0;
+		if (strstr(p, "\"info_player_deathmatch\"") || strstr(p, "\"dm_safebag\"") || strstr(p, "\"weapon_") || strstr(p, "\"ammo_") || strstr(p, "\"item_") || strstr(p, "_mod_"))
+		{
+			if (p = strstr(p, "\"origin\""))
+			{
+				p = strchr(p + 8, '\"');
+				if (!p)
+					break;
+				if (sscanf(p + 1, "%f %f %f", &v[0], &v[1], &v[2]) == 3)
+				{
+					VectorCopy(v, pt[pts]);
+					if (minh > v[2])
+						minh = v[2];
+					if (maxh < v[2])
+						maxh = v[2];
+					if (++pts == 200)
+						break;
+				}
+			}
+		}
+		p = e + 1;
+	}
+	gi.TagFree(entities);
+
+	if (pts < 3)
+		return 0;
+
+	{
+		int	hlen=0, sp, p;
+		float hsize;
+		int c1, c2;
+
+		size = 0;
+		sp = 0;
+		for (i = 1; i < pts; i++)
+			if (pt[i][0] < pt[sp][0] || (pt[i][0] == pt[sp][0] && pt[i][1] < pt[sp][1]))
+				sp = i;
+		p = sp;
+		do
+		{
+			int n;
+			hlen++;
+			if (hlen == pts)
+				break;
+			for (n = 0; n < pts - 1; n++)
+				if (pt[n][0] != pt[p][0] || pt[n][1] != pt[p][1])
+					break;
+			for (i = n + 1; i < pts; i++)
+			{
+				float d = (pt[i][0] - pt[p][0]) * (pt[n][1] - pt[p][1]) - (pt[i][1] - pt[p][1]) * (pt[n][0] - pt[p][0]);
+				if (d > 0 || (d == 0 && ((pt[i][0] - pt[p][0]) * (pt[i][0] - pt[p][0]) + (pt[i][1] - pt[p][1]) * (pt[i][1] - pt[p][1])) >
+					((pt[n][0] - pt[p][0]) * (pt[n][0] - pt[p][0]) + (pt[n][1] - pt[p][1]) * (pt[n][1] - pt[p][1]))))
+					n = i;
+			}
+			size += (pt[p][0] + pt[n][0]) * (pt[p][1] - pt[n][1]);
+			p = n;
+		}
+		while (p != sp);
+		hsize = size = fabs(size / 2);
+
+		c1 = c2 = 0;
+		levels = 1;
+		if (maxh - minh >= 120)
+		{
+			byte done[200] = { 0 };
+			c1 = c2 = 0;
+			for (i = 0; i < pts - 1; i++)
+			{
+				for (j = i + 1; j < pts; j++)
+				{
+					VectorSubtract(pt[i], pt[j], v);
+					if (fabs(v[2]) > 400)
+						v[2] = 400;
+					if (fabs(v[2]) >= 120 && v[0] * v[0] + v[1] * v[1] < v[2] * v[2])
+						done[i] = done[j] = 1;
+				}
+			}
+			for (i = 0; i < pts; i++)
+			{
+				if (done[i] == 2)
+					continue;
+				c1++;
+				c2 += done[i];
+				for (j = i + 1; j < pts; j++)
+				{
+					if (done[i] == done[j])
+					{
+						VectorSubtract(pt[i], pt[j], v);
+						if (v[0] * v[0] + v[1] * v[1] < 400 * 400)
+							done[j] = 2;
+					}
+				}
+			}
+			levels += (float)c2 / (c1 + 2);
+		}
+		size = pow(size * levels + (maxh - minh) * (maxh - minh), 2.f / 3);
+	}
+
+	return size;
+}
+
+// sets up the vote options for the next map
+void SetupMapVote()
+{
+	int		i, j, k;
+	int		unique;
+	int		selection;
+	int		old_vote_set[9];
+
+	vote_winner = 0;
+
+	// find current map index
+	vote_set[0] = -1;
+	for (i = 0; i < num_maps; i++)
+	{
+		if (Q_stricmp(maplist[i], level.mapname) == 0)
+		{
+			vote_set[0] = i;
+			break;
+		}
+	}
+
+	if (num_maps < 9) // less than 9 maps found, just display them all
+	{
+		i = vote_set[0];
+		for (j = 1; j <= num_maps; j++)
+		{
+			i++;
+			if (i == num_maps)
+				i = 0;
+			vote_set[j] = i;
+		}
+		num_vote_set = num_maps;
+	}
+	else
+	{
+		memcpy(old_vote_set, vote_set, sizeof(old_vote_set));
+
+		for (i = 1; i < 9; i++)
+		{
+			do
+			{
+				selection = rand() % num_maps;
+				// reduce the chances of maps that were in the previous list
+				for (k = 1; k <= num_vote_set; k++)
+					if (selection == old_vote_set[k])
+					{
+						selection = rand() % num_maps;
+						break;
+					}
+				unique = true;
+				for (k = 0; k < i; k++)
+					if (selection == vote_set[k])
+					{
+						unique = false;
+						break;
+					}
+			}
+			while (!unique);
+			vote_set[i] = selection;
+		}
+		num_vote_set = 8;
+	}
+
+#if 0
+	if (!mapsize[0])
+		for (i = 0; i < num_maps; i++) {
+			mapsize[i] = GetMapSize(maplist[i]);
+			if (mapsize[i])
+				mapsize[i] = 1 + mapsize[i] / (teamplay->value == 1 ? 29000 : 24000);
+			gi.dprintf("%s = %d\n", maplist[i], mapsize[i]);
+		}
+#endif
+
+	if (map_voting_size)
+		for (i = 1; i <= num_vote_set; i++)
+		{
+			j = vote_set[i];
+			if (!mapsize[j])
+			{
+				mapsize[j] = GetMapSize(maplist[j]);
+				if (mapsize[j])
+					mapsize[j] = 1 + mapsize[j] / (teamplay->value == 1 ? 29000 : 24000);
+			}
+		}
 }

@@ -20,6 +20,14 @@ SOLID_BBOX,			// touch on edge
 SOLID_BSP			// bsp clip, touch on edge
 } solid_t;
 
+// kpded2 options that can be enabled via the g_features cvar
+#define GMF_CLIENTPOV		1	// server is able to read pov field from gclient_s struct and hide appropriate entity from client
+#define GMF_WANT_ALL_DISCONNECTS 8	// inform game DLL of disconnects (via ClientDisconnect) between level changes
+#define GMF_CLIENTTEAM		0x100	// server is able to read team field from gclient_s struct to include in Gamespy status request replies
+#define GMF_CLIENTNOENTS	0x200	// server is able to read noents field from gclient_s struct to send no entities to client
+#define GMF_WANT_COUNTRY	0x400	// inform game DLL of client's country in ClientConnect userinfo
+#define GMF_VARIABLE_FPS	0x800	// game supports variable server FPS (sv_fps) and wants framerate gclient_s field
+
 //===============================================================
 
 // link_t is only used for entity area links now

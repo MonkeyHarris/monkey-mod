@@ -29,8 +29,10 @@ void multi_trigger (edict_t *ent)
 		return;		// already been triggered
 
 	G_UseTargets (ent, ent->activator);
+	if (!ent->inuse) // got freed by a target
+		return;
 
-	if (ent->wait > 0)	
+	if (ent->wait > 0)
 	{
 		ent->think = multi_wait;
 		ent->nextthink = level.time + ent->wait;
@@ -54,7 +56,12 @@ void Touch_Multi (edict_t *self, edict_t *other, cplane_t *plane, csurface_t *su
 {
 	if(other->client)
 	{
-		if (self->spawnflags & 2)
+		if (self->style)
+		{
+			if (other->client->pers.team != self->style)
+				return;
+		}
+		else if (self->spawnflags & 2)
 			return;
 	}
 	else if (other->svflags & SVF_MONSTER)
@@ -449,6 +456,10 @@ void trigger_push_touch (edict_t *self, edict_t *other, cplane_t *plane, csurfac
 				other->fly_sound_debounce_time = level.time + 1.5;
 				gi.sound (other, CHAN_AUTO, windsound, 1, ATTN_NORM, 0);
 			}
+
+			// new option to disable player movement until they land
+			if (self->spawnflags & 2)
+				other->client->nomove = true;
 		}
 	}
 	if (self->spawnflags & PUSH_ONCE)
@@ -610,17 +621,20 @@ void hurt_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_t *sur
 	if (!other->takedamage)
 		return;
 
+	if (self->style && (!other->client || other->client->pers.team != self->style))
+		return;
+
 	if (self->timestamp > level.time)
 		return;
 
 	if (self->spawnflags & 16)
 		self->timestamp = level.time + 1;
 	else
-		self->timestamp = level.time + FRAMETIME;
+		self->timestamp = level.time + 0.1;
 
 	if (!(self->spawnflags & 4))
 	{
-		if ((level.framenum % 10) == 0)
+		if ((level.framenum % framerate) == 0)
 			gi.sound (other, CHAN_AUTO, self->noise_index, 1, ATTN_NORM, 0);
 	}
 
@@ -702,11 +716,11 @@ void hurt_touch_fire (edict_t *self, edict_t *other, cplane_t *plane, csurface_t
 	if (self->spawnflags & 16)
 		self->timestamp = level.time + 1;
 	else
-		self->timestamp = level.time + FRAMETIME;
+		self->timestamp = level.time + 0.1;
 
 	if (!(self->spawnflags & 4))
 	{
-		if ((level.framenum % 10) == 0)
+		if ((level.framenum % framerate) == 0)
 			gi.sound (other, CHAN_AUTO, self->noise_index, 1, ATTN_NORM, 0);
 	}
 
@@ -715,7 +729,7 @@ void hurt_touch_fire (edict_t *self, edict_t *other, cplane_t *plane, csurface_t
 	else
 		dflags = 0;
 
-    T_Damage (other, other, other, vec3_origin, other->s.origin, vec3_origin, self->dmg, self->dmg, dflags, MOD_FLAMETHROWER);	
+	T_Damage(other, other, other, vec3_origin, other->s.origin, vec3_origin, self->dmg, self->dmg, dflags, self->spawnflags & 32 ? MOD_FLAMETHROWER_CASH : MOD_FLAMETHROWER);
 	// JOSEPH 29-MAR-99
 	//gi.sound (other, CHAN_BODY, gi.soundindex ("misc/fhit3.wav"), 1, ATTN_NORM, 0);
 	// END JOSEPH
@@ -1017,11 +1031,11 @@ void hurt_touch_electric (edict_t *self, edict_t *other, cplane_t *plane, csurfa
 	if (self->spawnflags & 16)
 		self->timestamp = level.time + 1;
 	else
-		self->timestamp = level.time + FRAMETIME;
+		self->timestamp = level.time + 0.1;
 
 	if (!(self->spawnflags & 4))
 	{
-		if ((level.framenum % 10) == 0)
+		if ((level.framenum % framerate) == 0)
 			gi.sound (other, CHAN_AUTO, self->noise_index, 1, ATTN_NORM, 0);
 	}
 
@@ -1059,7 +1073,7 @@ void hurt_touch_electric (edict_t *self, edict_t *other, cplane_t *plane, csurfa
 		{
 			VectorScale (self->movedir, self->speed, other->velocity);
 			gi.sound(other, CHAN_VOICE, gi.soundindex("world/shock.wav"), 1, ATTN_NORM, 0);
-			T_Damage (other, other, other, vec3_origin, other->s.origin, vec3_origin, self->dmg, self->dmg, dflags, MOD_ELECTRIC);
+			T_Damage(other, other, other, vec3_origin, other->s.origin, vec3_origin, self->dmg, self->dmg, dflags, self->spawnflags & 32 ? MOD_ELECTRIC_CASH : MOD_ELECTRIC);
 		}
 	}
 }

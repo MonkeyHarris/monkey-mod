@@ -1478,6 +1478,7 @@ void AI_EndJump(edict_t *self)
 	else
 		self->cast_info.currentmove = self->cast_info.move_run;
 }
+#endif
 
 
 // JOSEPH 20-NOV-98
@@ -1713,7 +1714,7 @@ void AI_AfterLife(edict_t *self)
 
 			if (infront(other, self) || (VectorDistance(other->s.origin, self->s.origin) < 1024))
 			{	
-				self->nextthink = level.time + FRAMETIME * 20;
+				self->nextthink = level.time + 2;
 				return;
 			}
 		}
@@ -1793,7 +1794,7 @@ void AI_AfterLife(edict_t *self)
 		return;
 	}
 
-	self->nextthink = level.time + FRAMETIME * 10;
+	self->nextthink = level.time + 1;
 }
 // END JOSEPH
 
@@ -1865,6 +1866,7 @@ void AI_EndDeath(edict_t *self)
 	// END JOSEPH
 }
 
+#if 0	// single player stuff
 /*
 ===============
 AI_SideTrace

@@ -80,7 +80,7 @@ extern voice_table_t hiredguy_specific[];
 
 //===================================================================================
 
-#define NUM_FIGHTING	(10+9)
+#define NUM_FIGHTING	(10+12)
 extern voice_table_t fightsounds[];
 
 #define NUM_SPECIFIC	30

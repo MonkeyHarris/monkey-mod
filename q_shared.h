@@ -141,35 +141,7 @@ extern long Q_ftol( float f );
 
 void vectoangles (vec3_t value1, vec3_t angles);
 
-// JOSEPH 6-NOV-98
-#if 0//def _WIN32
-_inline vec_t DotProduct(const vec3_t x, const vec3_t y)
-{
-  float dotprod;
-  _asm
-  {
-    mov     ecx, x
-    mov     eax, y
-
-    ;optimized dot product; 15 cycles
-    fld dword ptr   [eax+0]     ;starts & ends on cycle 0
-    fmul dword ptr  [ecx+0]     ;starts on cycle 1
-    fld dword ptr   [eax+4]     ;starts & ends on cycle 2
-    fmul dword ptr  [ecx+4]     ;starts on cycle 3
-    fld dword ptr   [eax+8]     ;starts & ends on cycle 4
-    fmul dword ptr  [ecx+8]     ;starts on cycle 5
-    fxch            st(1)       ;no cost
-    faddp           st(2),st(0) ;starts on cycle 6, stalls for cycles 7-8
-    faddp           st(1),st(0) ;starts on cycle 9, stalls for cycles 10-12
-    fstp dword ptr  [dotprod]    ;starts on cycle 13, ends on cycle 14
-  }
-  return dotprod;
-}
-#else
 #define DotProduct(x,y)			(x[0]*y[0]+x[1]*y[1]+x[2]*y[2])
-#endif
-// END JOSEPH
-
 #define VectorSubtract(a,b,c)	(c[0]=a[0]-b[0],c[1]=a[1]-b[1],c[2]=a[2]-b[2])
 #define VectorAdd(a,b,c)		(c[0]=a[0]+b[0],c[1]=a[1]+b[1],c[2]=a[2]+b[2])
 #define VectorCopy(a,b)			(b[0]=a[0],b[1]=a[1],b[2]=a[2])
@@ -249,7 +221,6 @@ void Com_PageInMemory (byte *buffer, int size);
 //=============================================
 
 // portable case insensitive compare
-//int Q_stricmp (char *s1, char *s2);
 #define Q_stricmp(s1,s2) Q_strcasecmp(s1,s2)
 int Q_strcasecmp (const char *s1, const char *s2);
 int Q_strncasecmp (const char *s1, const char *s2, int n);
@@ -339,6 +310,8 @@ CVARS (console variables)
 							// but can be set from the command line
 #define	CVAR_LATCH		16	// save changes until server restart
 
+#define	CVAR_NORELOAD	32	// use with CVAR_LATCH to apply change without reloading the game (requires kpded2)
+
 // nothing outside the Cvar_*() functions should modify these fields!
 typedef struct cvar_s
 {
@@ -370,7 +343,7 @@ COLLISION DETECTION
 #define	CONTENTS_WATER			32
 #define	CONTENTS_MIST			64
 // JOSEPH 
-#define CONTENTS_ALPHA			128
+#define	CONTENTS_ALPHA			128
 #define	LAST_VISIBLE_CONTENTS	128
 // END JOSEPH
 // remaining contents are non-visible, and don't eat brushes
@@ -421,7 +394,7 @@ COLLISION DETECTION
 #define SURF_GRAVEL		0x400000
 #define SURF_METAL		0x800000
 #define SURF_METAL_L	0x1000000
-#define SURF_SNOW		0x2000000
+#define SURF_SNOW		0x2000000 // actually tin (not snow)
 #define SURF_TILE		0x4000000
 #define SURF_WOOD		0x8000000
 // END JOSEPH
@@ -922,6 +895,8 @@ typedef struct
 // JOSEPH 2-SEP-98
 #define MZ3_LEADHIT_METAL				1
 
+#define MZ3_RAILTRAIL_COLOR				2
+
 extern	vec3_t monster_flash_offset [];
 
 // ----------------------------------------------------------------
@@ -1060,10 +1035,10 @@ typedef enum
 #define	CHAN_ITEM               3
 #define	CHAN_BODY               4
 #define	CHAN_SPECIAL			5
-#define CHAN_BULLET				6
 // modifier flags
 #define	CHAN_NO_PHS_ADD			8	// send to all clients, not just ones in PHS (ATTN 0 will also do this)
 #define	CHAN_RELIABLE			16	// send by reliable message, not datagram
+#define CHAN_PVS				64	// send only to clients in PVS (kpded2)
 
 
 // sound attenuation values
@@ -1167,6 +1142,7 @@ typedef enum
 
 // Ridah, 27-may-99, not used
 //#define DF_QUAD_DROP		16384
+#define DF_RESET_TEAMS		16384
 
 #define DF_FIXED_FOV		32768
 
@@ -1201,15 +1177,6 @@ typedef enum
 
 #define	CS_SKY				6
 #define	CS_STATUSBAR		7		// display program string
-
-// RAFAEL
-//#define CS_SKYBOX_ORIGIN		10
-/*
-#define	CS_SKY				2
-#define	CS_SKYAXIS			3		// %f %f %f format
-#define	CS_SKYROTATE		4
-#define	CS_STATUSBAR		5		// display program string
-*/
 
 #define	CS_SERVER_VERSION	29		// so new clients can decide which version of download code to use
 

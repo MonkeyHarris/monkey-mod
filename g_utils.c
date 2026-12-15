@@ -424,6 +424,7 @@ void G_InitEdict (edict_t *e)
 	e->active_node_data = level.node_data;
 // END:		Xatrix/Ridah/Navigator/19-mar-1998
 
+	e->s.last_lighting_update_pos[0] = 9999; // trigger directional lighting update
 }
 
 /*
@@ -475,8 +476,8 @@ void G_FreeEdict (edict_t *ed)
 	if (ed->character_index)
 		level.characters[ed->character_index] = NULL;
 
-
-	gi.unlinkentity (ed);		// unlink from world
+	if (ed->area.prev)
+		gi.unlinkentity (ed);		// unlink from world
 
 	if ((ed - g_edicts) <= (maxclients->value + BODY_QUEUE_SIZE))
 	{
@@ -581,6 +582,10 @@ qboolean KillBox (edict_t *ent)
 	trace_t		tr;
 	int			mask = MASK_PLAYERSOLID;
 
+	// make sure it's unlinked
+	if (ent->area.prev)
+		gi.unlinkentity(ent);
+
 	while (1)
 	{
 		tr = gi.trace (ent->s.origin, ent->mins, ent->maxs, ent->s.origin, NULL, mask);
@@ -633,7 +638,14 @@ qboolean	SurfaceSpriteEffect(	byte surf_sfx, byte width, byte height,
 	fwidth = (float) width;
 	fheight = (float) height;
 
-	vectoangles( normal, angles );
+	// randomise sprite rotation on floors/ceilings
+	if (!normal[0] && !normal[1])
+	{
+		angles[PITCH] = (normal[2] > 0 ? -90 : -270);
+		angles[YAW] = rand() % 360;
+	}
+	else
+		vectoangles( normal, angles );
 	AngleVectors( angles, NULL, right, up );
 
 	VectorMA( pos, EXTRUDE_DIST, normal, center_pos );
@@ -652,9 +664,8 @@ qboolean	SurfaceSpriteEffect(	byte surf_sfx, byte width, byte height,
 				VectorMA( this_pos, -EXTRUDE_DIST*2, normal, end_pos );
 
 				// do a trace
-				tr = gi.trace( this_pos, NULL, NULL, end_pos, NULL, CONTENTS_SOLID );
-
-				if ( ! (!tr.startsolid && tr.fraction < 1 && tr.ent == impact_ent))
+				tr = gi.trace( this_pos, NULL, NULL, end_pos, NULL, MASK_SOLID);
+				if (!(!tr.startsolid && tr.fraction < 1 && tr.ent == impact_ent) || (tr.contents & MASK_ALPHA))
 				{	// no good
 					return false;
 				}
@@ -744,4 +755,59 @@ qboolean	SurfaceSpriteEffectRipple(	byte surf_sfx, byte width, byte height,
 		gi.multicast (center_pos, MULTICAST_ALL);
 
 	return true;
+}
+
+// trace through alpha surfaces
+trace_t AlphaTrace(vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *passent, int contentmask)
+{
+	trace_t tr;
+	vec3_t pos, dir;
+	vec_t dist;
+	edict_t *ignore = 0;
+	solid_t ignore_solid;
+	int i, count = 0;
+	
+	VectorCopy(start, pos);
+
+	while (1)
+	{
+		tr = gi.trace(pos, mins, maxs, end, passent, contentmask);
+		if (ignore)
+			ignore->solid = ignore_solid;
+		if (!(tr.contents & MASK_ALPHA) && !(tr.ent->s.renderfx2 & RF2_SURF_ALPHA))
+			break;
+		VectorSubtract(end, pos, dir);
+		dist = VectorNormalize(dir);
+		if (tr.fraction == 1)
+		{
+			tr.fraction = 0;
+			VectorCopy(pos, tr.endpos);
+		}
+		if ((1 - tr.fraction) * dist <= 0.1)
+		{
+			tr.fraction = 1;
+			VectorCopy(end, tr.endpos);
+			break;
+		}
+		VectorMA(tr.endpos, 0.1, dir, pos);
+		if (tr.ent != g_edicts)
+		{
+			ignore = tr.ent;
+			ignore_solid = ignore->solid;
+			ignore->solid = SOLID_NOT;
+		}
+		count++;
+	}
+
+	if (tr.fraction < 1 && count)
+		for (i = 0; i < 3; i++)
+		{
+			dist = end[i] - start[i];
+			if (dist)
+			{
+				tr.fraction = (tr.endpos[i] - start[i]) / dist;
+				break;
+			}
+		}
+	return tr;
 }

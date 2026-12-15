@@ -25,7 +25,7 @@ object_bounds_t	*g_objbnds[MAX_OBJECT_BOUNDS];
 
 //cvar_t	*coop;
 cvar_t	*dmflags;
-cvar_t	*skill;
+//cvar_t	*skill;
 cvar_t	*fraglimit;
 cvar_t	*timelimit;
 cvar_t	*cashlimit;
@@ -74,8 +74,6 @@ cvar_t	*dm_locational_damage;
 
 cvar_t	*showlights;
 
-cvar_t	*timescale;
-
 cvar_t	*teamplay;
 cvar_t	*g_cashspawndelay;
 
@@ -84,18 +82,20 @@ cvar_t	*dm_realmode;
 cvar_t	*g_mapcycle_file;
 // Ridah, done.
 
-cvar_t	*antilag;
 cvar_t	*props;
-
+cvar_t	*shadows;
 cvar_t	*bonus;
+cvar_t	*instajump;
 
-qboolean	kpded2;
-int		starttime;
+cvar_t	*sv_antilag;
 
-void (*_GeoIP_delete)(void* gi);
-const char *(*_GeoIP_country_name_by_addr)(void* gi, const char *addr);
-void *geoip = NULL;
-int disable_geoip;
+qboolean kpded2;
+int patched;
+
+int framerate;
+float frametime;
+
+char cmd_check[8];
 
 void SpawnEntities (char *mapname, char *entities, char *spawnpoint);
 void ClientThink (edict_t *ent, usercmd_t *cmd);
@@ -153,12 +153,6 @@ void ShutdownGame (void)
 	gi.FreeTags (TAG_GAME);
 
 	gi.ClearObjectBoundsCached();	// make sure we wipe the cached list
-
-	if (geoip)
-	{
-		_GeoIP_delete(geoip);
-		geoip = NULL;
-	}
 }
 
 int *GetNumObjectBounds (void)
@@ -219,8 +213,15 @@ game_export_t *GetGameAPI (game_import_t *import)
 
 	globals.GetNumJuniors = GetNumJuniors;
 
-	// check if the server is kpded2
+	// check if the host is kpded2
 	kpded2 = !strncmp(gi.cvar("version", "", 0)->string, "kpded", 5);
+
+	{
+		// check if the host is a patched client
+		cvar_t *ver = gi.cvar("ver", NULL, 0);
+		if (ver && !memcmp(ver->string, "121p", 4))
+			patched = atoi(ver->string + 4);
+	}
 
 	return &globals;
 }
@@ -236,7 +237,7 @@ void Sys_Error (char *error, ...)
 	vsprintf (text, error, argptr);
 	va_end (argptr);
 
-	gi.error (ERR_FATAL, "%s", text);
+	gi.error ("%s", text);
 }
 
 void Com_Printf (char *msg, ...)
@@ -250,7 +251,6 @@ void Com_Printf (char *msg, ...)
 
 	gi.dprintf ("%s", text);
 }
-
 #endif
 
 //======================================================================
@@ -271,11 +271,17 @@ void ClientEndServerFrames (void)
 	for (i=0 ; i<maxclients->value ; i++)
 	{
 		ent = g_edicts + 1 + i;
-		if (!ent->inuse || !ent->client)
+		if (!ent->inuse || ent->client->chase_target)
 			continue;
 		ClientEndServerFrame (ent);
 	}
-
+	for (i=0 ; i<maxclients->value ; i++)
+	{
+		ent = g_edicts + 1 + i;
+		if (!ent->inuse || !ent->client->chase_target)
+			continue;
+		ClientEndServerFrame (ent);
+	}
 }
 
 /*
@@ -288,13 +294,15 @@ char *MapCycleNext( char *map )
 	static char	nextmap[MAX_QPATH];
 	int		i;
 
-	if (!num_maps) return NULL;
+	if (!num_maps)
+		return NULL;
 
 	for (i=0; i<num_maps; i++)
 	{
 		if (!Q_stricmp(maplist[i], level.mapname))
 		{
-			if (++i == num_maps) i = 0;
+			if (++i == num_maps)
+				i = 0;
 			strcpy(nextmap, maplist[i]);
 			return nextmap;
 		}
@@ -315,24 +323,24 @@ void EndDMLevel (void)
 	edict_t		*ent;
 	char		*nextmap;
 
+	level.modeframe = 0;
+	level.modeset = ENDGAME;
+
 	// stay on same level flag
 	if ((int)dmflags->value & DF_SAME_LEVEL)
 	{
 		ent = G_Spawn ();
 		ent->classname = "target_changelevel";
 		ent->map = level.mapname;
-
 		goto done;
 	}
 
-	level.startframe = level.framenum;
-	if (allow_map_voting)
+	if (num_vote_set)
 	{
 		level.modeset = ENDGAMEVOTE;
 		ent = NULL;
 		goto done;
 	}
-	level.modeset = ENDGAME;
 
 	if (nextmap = MapCycleNext( level.mapname ))
 	{
@@ -340,7 +348,6 @@ void EndDMLevel (void)
 		ent->classname = "target_changelevel";
 		ent->map = nextmap;
 //		gi.bprintf (PRINT_HIGH, "Next map will be: %s\n", ent->map);
-
 		goto done;
 	}
 
@@ -379,10 +386,20 @@ void CheckDMRules (void)
 	if (level.intermissiontime)
 		return;
 
-	if (level.framenum - level.lastactive == 600)
+	if (level.time - level.lastactive >= 60)
 	{
 		// the server has been idle for a minute, reset to default settings if needed
-		if (ResetServer(true)) return;
+		if (ResetServer(true))
+			return;
+
+		if (wait_for_players && !(int)timelimit->value)
+		{
+			level.lastactive = -1;
+			gi.dprintf("Waiting for players\n");
+			UpdateTime();
+			if (kpded2) // enable kpded2's idle mode for reduced CPU usage while waiting for players (automatically disabled when players join)
+				gi.cvar_forceset("g_idle", "1");
+		}
 	}
 
 	if ((int)teamplay->value == 1)
@@ -426,13 +443,10 @@ void CheckDMRules (void)
 		}
 	}
 
-	if ((int)timelimit->value)
+	if ((int)timelimit->value && level.modeframe >= (int)timelimit->value * 60 * framerate)
 	{
-		if (level.framenum >= (level.startframe + ((int)timelimit->value) * 600))
-		{
-			gi.bprintf (PRINT_HIGH, "Timelimit hit.\n");
-			EndDMLevel ();
-		}
+		gi.bprintf (PRINT_HIGH, "Timelimit hit.\n");
+		EndDMLevel ();
 	}
 }
 
@@ -454,33 +468,18 @@ void ExitLevel (void)
 	if (!count && ResetServer(true))
 		return; // server reset instead
 
-	Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", level.changemap);
-	gi.AddCommandString (command);
-	level.changemap = NULL;
-	level.exitintermission = 0;
-	level.intermissiontime = 0;
-	ClientEndServerFrames ();
-
-// RAFAEL
-	level.speaktime = 0;
-
-	// clear some things before going to next level
-	for (i=0 ; i<maxclients->value ; i++)
+	if (!level.changemap)
 	{
-		ent = g_edicts + 1 + i;
-		if (!ent->inuse)
-			continue;
-		if (ent->health > ent->client->pers.max_health)
-			ent->health = ent->client->pers.max_health;
-
+		gi.bprintf(PRINT_HIGH, "Map change failed, restarting current map\n");
+		level.changemap = level.mapname;
 	}
 
-// BEGIN:	Xatrix/Ridah/19-apr-1998
-	// make sure Nav data isn't carried over to next level
-	NAV_PurgeActiveNodes(level.node_data);
-	level.node_data = NULL;
-// BEGIN:	Xatrix/Ridah/19-apr-1998
-
+	if (!kpded2 && (teamplay->latched_string || dm_realmode->latched_string))
+		Com_sprintf(command, sizeof(command), "map \"%s\"\n", level.changemap);
+	else
+		Com_sprintf(command, sizeof(command), "gamemap \"%s\"\n", level.changemap);
+	gi.AddCommandString (command);
+	level.changemap = NULL;
 }
 
 /*
@@ -500,7 +499,28 @@ void G_RunFrame (void)
 	int		i;
 	edict_t	*ent;
 
-	if (level.framenum == 50 && wait_for_players && !allow_map_voting && !level.lastactive)
+	level.framenum++;
+	level.time = level.framenum*FRAMETIME;
+	level.framestarttime = Sys_Milliseconds();
+
+	// if the map started a long time ago, restart before counters overflow
+	if (level.framenum > 0x100000)
+	{
+		int		i, count = 0;
+		edict_t *player;
+
+		for_each_player(player, i)
+			count++;
+		if (!count)
+		{
+			char	command[64];
+			Com_sprintf(command, sizeof(command), "gamemap \"%s\"\n", level.mapname);
+			gi.AddCommandString(command);
+			return;
+		}
+	}
+
+	if (!level.lastactive && wait_for_players && !num_vote_set && level.time >= 5)
 	{
 		level.lastactive = -1;
 		gi.dprintf("Waiting for players\n");
@@ -511,20 +531,27 @@ void G_RunFrame (void)
 
 	// skip frame processing if the server is waiting for players
 	if (level.lastactive < 0)
-		goto uptime;
+		return;
 
-	level.framenum++;
-	level.time = level.framenum*FRAMETIME;
-
-	level.frameStartTime = Sys_Milliseconds();
+	level.modeframe++;
 
 	// exit intermissions
-
-	if (level.exitintermission)
+	if ((level.modeset == ENDGAME || level.modeset == ENDGAMEVOTE) && CheckExitLevel())
 	{
 		ExitLevel ();
 		return;
 	}
+
+	if (level.modeset == PREGAME)
+		CheckStartPub();
+	if (level.modeset == MATCHSETUP)
+		CheckIdleMatchSetup();
+	if (level.modeset == MATCHCOUNT)
+		CheckStartMatch();
+	if (level.modeset == MATCHSPAWN || level.modeset == PUBLICSPAWN)
+		CheckAllPlayersSpawned();
+	if (level.voteset != NO_VOTES)
+		CheckVote();
 
 	//
 	// treat each object in turn
@@ -538,10 +565,10 @@ void G_RunFrame (void)
 
 		level.current_entity = ent;
 
-		VectorCopy (ent->s.origin, ent->s.old_origin);
+		if (!(ent->s.renderfx & RF_BEAM))
+			VectorCopy (ent->s.origin, ent->s.old_origin);
 
-
-		if (ent->svflags & SVF_MONSTER || ent->client)
+		if ((ent->svflags & SVF_MONSTER) || ent->client)
 		{
 			if (ent->waterlevel > 1)
 			{
@@ -681,10 +708,24 @@ void G_RunFrame (void)
 		// if the ground entity moved, make sure we are still on it
 		if ((ent->groundentity) && (ent->groundentity->linkcount != ent->groundentity_linkcount))
 		{
-			ent->groundentity = NULL;
-			if ( !(ent->flags & (FL_SWIM|FL_FLY)) && (ent->svflags & SVF_MONSTER) )
+			vec3_t	point;
+			trace_t	trace;
+
+			point[0] = ent->s.origin[0];
+			point[1] = ent->s.origin[1];
+			point[2] = ent->s.origin[2] - 0.25;
+			trace = gi.trace(ent->s.origin, ent->mins, ent->maxs, point, ent, MASK_PLAYERSOLID | MASK_MONSTERSOLID);
+			if (trace.ent == ent->groundentity) // still on it
 			{
-				M_CheckGround (ent);
+				ent->groundentity_linkcount = ent->groundentity->linkcount;
+			}
+			else
+			{
+				ent->groundentity = NULL;
+				if (!(ent->flags & (FL_SWIM | FL_FLY)) && (ent->svflags & SVF_MONSTER))
+				{
+					M_CheckGround(ent);
+				}
 			}
 		}
 
@@ -719,106 +760,36 @@ void G_RunFrame (void)
 			}
 			else
 			{
-
 				if (ent->client)
 					ent->s.renderfx2 |= RF2_DIR_LIGHTS;
 
-				// if single player, only calculate if it's visible to our player
-				if (	(!VectorCompare(ent->s.last_lighting_update_pos, ent->s.origin))
-					 &&	(	(ent->client && !deathmatch_value)
-						||	(	(VectorDistance( ent->s.origin, ent->s.last_lighting_update_pos ) > (deathmatch_value ? 128 : 64))
-							 &&	(	(deathmatch_value)
-								 ||	(	(gi.inPVS( g_edicts[1].s.origin, ent->s.origin))
-									 &&	(infront( &g_edicts[1], ent ) ))))))
+				if (!(ent->svflags & SVF_NOCLIENT) && !VectorCompare(ent->s.last_lighting_update_pos, ent->s.origin)
+					&& VectorDistance( ent->s.origin, ent->s.last_lighting_update_pos ) > 64)
 				{
 					UpdateDirLights( ent );
-
 					VectorCopy( ent->s.origin, ent->s.last_lighting_update_pos );
 				}
-				else if (showlights->value && gi.inPVS( g_edicts[1].s.origin, ent->s.origin))
+				else if (showlights->value && ent->client)
 				{
 					UpdateDirLights( ent );
 				}
 
+				if (!ent->s.model_lighting.num_dir_lights)
+					ent->s.renderfx2 &= ~RF2_DIR_LIGHTS;
 			}
 		}
 
 	}
 
-	if (level.framenum > 0x100000)
-	{
-		// the map started a long time ago, restart before counters overflow
-		int		i, count = 0;
-		edict_t *player;
-
-		for_each_player(player, i)
-			count++;
-		if (!count)
-		{
-			char	command[64];
-			Com_sprintf (command, sizeof(command), "gamemap \"%s\"\n", level.mapname);
-			gi.AddCommandString (command);
-			return;
-		}
-	}
-
-// Papa 10.6.99
-// these is where the server checks the state of the current mode
-// all the called functions are found in tourney.c
-
-	if (level.modeset == PREGAME)
-		CheckStartPub ();
-
-	if (level.modeset == MATCHSETUP)
-		CheckIdleMatchSetup ();
-
-	if (level.modeset == MATCHCOUNT)
-		CheckStartMatch ();
-
-	if ((level.modeset == MATCHSPAWN) || (level.modeset == PUBLICSPAWN))
-		CheckAllPlayersSpawned ();
-
+	// see if it is time to end a deathmatch
+	if (level.modeset == PUBLIC)
+		CheckDMRules();
 	if (level.modeset == MATCH)
-		CheckEndMatch ();
-
-	if (level.modeset == PUBLIC) 
-		CheckDMRules ();
-
-	if (level.modeset == ENDGAMEVOTE) 
-		CheckEndVoteTime ();
-
-	if (level.modeset == ENDGAME) 
-		CheckEndTime ();
-
-	if (level.voteset != NO_VOTES)
-		CheckVote();
+		CheckEndMatch();
 
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();
 
-	if (idle_client->value < 60)
-		gi.cvar_set("idle_client", "60");
-
-	if (!(level.framenum % 10))
-	{
+	if (!(level.framenum % framerate))
 		UpdateTime();
-uptime:
-		if (starttime)
-		{
-			char buf[32];
-			int secs = (int)time(NULL) - starttime;
-			int mins = secs / 60;
-			int hours = mins / 60;
-			int days = hours / 24;
-			if (days)
-				sprintf(buf, "%dd %dh %dm", days, hours % 24, mins % 60);
-			else if (hours)
-				sprintf(buf, "%dh %dm", hours, mins % 60);
-			else if (mins)
-				sprintf(buf, "%dm", mins);
-			else
-				sprintf(buf, "%ds", secs);
-			gi.cvar_set("uptime", buf);
-		}
-	}
 }

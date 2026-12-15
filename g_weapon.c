@@ -1,7 +1,8 @@
 
 #include "g_local.h"
 
-extern int hit;
+extern int hits;
+static int leadsound;
 
 /*
 =================
@@ -91,7 +92,7 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 	vec3_t		end;
 	float		r;
 	float		u;
-	vec3_t		water_start, alpha_start;
+	vec3_t		water_start;
 	qboolean	water = false;
 	int			content_mask = MASK_SHOT | MASK_WATER | MASK_ALPHA;
 	int			len;
@@ -102,11 +103,11 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 	vec3_t		tempvec;
 	int			conweap = 0;
 
-	self->client->resp.accshot++;
-	hit = 0;
+	if (self->client)
+		self->client->attacked = true;
 
-	tr = gi.trace (self->s.origin, NULL, NULL, start, self, MASK_SHOT );
-	if (!(tr.fraction < 1.0))
+	if ((fabs(start[0] - self->s.origin[0]) < self->maxs[0] && fabs(start[1] - self->s.origin[1]) < self->maxs[0]) // skip start trace if it's within self
+		|| (tr = gi.trace(self->s.origin, NULL, NULL, start, self, MASK_SHOT), tr.fraction == 1))
 	{
 		vectoangles (aimdir, dir);
 		AngleVectors (dir, forward, right, up);
@@ -155,59 +156,53 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 		}
 		// END JOSEPH
 		
-		// JOSEPH 9-APR-99
-        if ((tr.surface->flags & SURF_METAL) || (tr.surface->flags & SURF_METAL_L))
-		{
-			gi.WriteByte (svc_muzzleflash3);
-			gi.WriteShort (self - g_edicts);
-			gi.WriteByte (MZ3_LEADHIT_METAL);
-			gi.multicast (start, MULTICAST_PVS);
-		}
-		else if (tr.surface->flags & SURF_WOOD)
-		{
-			switch (rand()%3)
-			{
-				case 0:
-					gi.sound (self, CHAN_BULLET, gi.soundindex ("weapons/bullethit_wood1.wav"), 1, ATTN_NORM, 0);
-					break;
-				case 1:
-					gi.sound (self, CHAN_BULLET, gi.soundindex ("weapons/bullethit_wood2.wav"), 1, ATTN_NORM, 0);
-					break;
-				case 2:
-					gi.sound (self, CHAN_BULLET, gi.soundindex ("weapons/bullethit_wood3.wav"), 1, ATTN_NORM, 0);
-					break;
-			}
-		}
-		// END JOSEPH
-		
 		// JOSEPH
 		// see if we hit an alpha surface
 		if (((tr.ent) && (tr.ent->s.renderfx2 & RF2_SURF_ALPHA))
 		   || ((tr.contents & MASK_ALPHA))) 
 		{
-		    if (crandom() < .93)
+			// angle changes chances of passing through alpha surface
+			float p = (sqrt(fabs(DotProduct(aimdir, tr.plane.normal))) + 0.9) / 2;
+			if (crandom() < p)
 			{
-				VectorCopy (tr.endpos, alpha_start);
-				
-				// Skip alpha surface
-// Ridah, don't need these
-//				VectorSubtract (end, start, dir);
-//				vectoangles (dir, dir);
-//				AngleVectors (dir, forward, right, up);
-//				VectorMA (alpha_start, 8192, forward, end);
-				if (tr.ent->s.renderfx2 & RF2_SURF_ALPHA)
-				{
-					VectorMA (alpha_start, 4*3, aimdir, alpha_start);
-				}
-				else
-				{
-					VectorMA (alpha_start, 4, aimdir, alpha_start);				
-				}	
 				// re-trace after alpha surface
-				tr = gi.trace (alpha_start, NULL, NULL, end, self, MASK_SHOT);
+				tr = AlphaTrace(tr.endpos, NULL, NULL, end, self, MASK_SHOT);
 			}
 		}    
-		
+
+		if (!leadsound)
+		{
+			if (tr.surface->flags & SURF_METAL)
+			{
+				// TE_METAL_SPARKS plays weapons/ric1.wav 50% of time, so skip that here
+				int r = rand() & 3;
+				if (r >= 2)
+					leadsound = gi.soundindex (va("weapons/ric%d.wav", r));
+			}
+			else if ((tr.surface->flags & (SURF_METAL_L | SURF_SNOW)) && !(tr.surface->flags & SURF_ALPHA)) // SURF_SNOW = tin
+			{
+				switch (rand()%3)
+				{
+					case 0:
+						leadsound = gi.soundindex ("weapons/bullethit_tin.wav");
+						break;
+					case 1:
+						leadsound = gi.soundindex ("weapons/bullethit_tin2.wav");
+						break;
+					case 2:
+						leadsound = gi.soundindex ("weapons/bullethit_tin3.wav");
+						break;
+				}
+			}
+			else if (tr.surface->flags & SURF_WOOD)
+			{
+				leadsound = gi.soundindex (va("weapons/bullethit_wood%d.wav", 1 + (rand()%3)));
+			}
+			// svc_temp_entity & svc_muzzleflash sounds are only sent to PVS, so do the same with these
+			if (leadsound)
+				gi.positioned_sound (tr.endpos, g_edicts, CHAN_AUTO | CHAN_PVS, leadsound, 1, ATTN_NORM, 0);
+		}
+
 		// see if we hit water
 		if (tr.contents & MASK_WATER)
 		{
@@ -509,7 +504,8 @@ bolt:
 						vec3_t dir;
 
 						// Ridah, spawn metallic sparks on metal surfaces
-						if (tr.surface->flags & (SURF_METAL | SURF_METAL_L))
+//						if (tr.surface->flags & (SURF_METAL | SURF_METAL_L))
+						if ((tr.surface->flags & SURF_METAL) || ((tr.surface->flags & SURF_METAL_L) && (tr.surface->flags & SURF_ALPHA)))
 						{
 							te_impact = TE_METAL_SPARKS;
 							ClipVelocity( aimdir, tr.plane.normal, dir, 1.5 );
@@ -536,7 +532,7 @@ bolt:
 					}
 					
 					// Ridah, surface sprites
-					if (!(self->svflags & SVF_PROP) && !deathmatch_value && !water)	// Ridah, had to remove this in deathmatch, since it's bandwidth hungry
+					if (!(self->svflags & SVF_PROP) /*&& !deathmatch_value*/ && !water)	// Ridah, had to remove this in deathmatch, since it's bandwidth hungry
 					{
 						SurfaceSpriteEffect(	SFX_SPRITE_SURF_BULLET1, SFX_BULLET_WIDTH * 5, SFX_BULLET_HEIGHT * 5,
 												tr.ent, tr.endpos, tr.plane.normal );
@@ -574,9 +570,6 @@ bolt:
 		gi.WritePosition (tr.endpos);
 		gi.multicast (pos, MULTICAST_PVS);
 	}
-
-	if (hit)
-		self->client->resp.acchit++;
 }
 // END JOSEPH
 
@@ -590,11 +583,16 @@ pistols, rifles, etc....
 */
 void fire_bullet (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, int hspread, int vspread, int mod)
 {
-	G_DoTimeShiftFor(self);
-
+	hits = leadsound = 0;
 	fire_lead (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod);
 
-	G_UndoTimeShiftFor(self);
+	if (self->client)
+	{
+		self->client->resp.accshot++;
+		if (hits)
+			self->client->resp.acchit++;
+//gi.bprintf(PRINT_HIGH,"%s %d\n",hits?"hit":"miss",self->client->ping);
+	}
 }
 
 
@@ -609,12 +607,16 @@ void fire_shotgun (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int k
 {
 	int		i;
 
-	G_DoTimeShiftFor(self);
-
+	hits = leadsound = 0;
 	for (i = 0; i < count; i++)
 		fire_lead (self, start, aimdir, damage, kick, TE_GUNSHOT, hspread, vspread, mod);
 
-	G_UndoTimeShiftFor(self);
+	if (self->client)
+	{
+		// consider at least half the bullets hitting as 100% success
+		self->client->resp.accshot += (count + 1) / 2;;
+		self->client->resp.acchit += hits < (count + 1) / 2 ? hits : (count + 1) / 2;
+	}
 }
 
 
@@ -946,12 +948,19 @@ static void Grenade_Touch (edict_t *ent, edict_t *other, cplane_t *plane, csurfa
 	{
 		VectorSet (ent->avelocity, crandom()*1000, crandom()*1000, crandom()*1000);
 
-		if ((rand()%100) > 66)
-			gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce1.wav"), 1, ATTN_NORM, 0);
-		else if ((rand()%100) > 50)
-			gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce2.wav"), 1, ATTN_NORM, 0);
-		else
-			gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce3.wav"), 1, ATTN_NORM, 0);
+		if (!ent->waterlevel)
+		{
+			if (level.time < ent->touch_debounce_time)
+				return;
+			ent->touch_debounce_time = level.time + 0.1;
+
+			if ((rand()%100) > 66)
+				gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce1.wav"), 1, ATTN_NORM, 0);
+			else if ((rand()%100) > 50)
+				gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce2.wav"), 1, ATTN_NORM, 0);
+			else
+				gi.sound (ent, CHAN_VOICE, gi.soundindex ("weapons/grenade_launcher/grenade bounce3.wav"), 1, ATTN_NORM, 0);
+		}
 
 		return;
 	}
@@ -968,6 +977,9 @@ void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int s
 	edict_t	*grenade;
 	vec3_t	dir;
 	vec3_t	forward, right, up;
+
+	if (self->client)
+		self->client->attacked = true;
 
 	vectoangles (aimdir, dir);
 	AngleVectors (dir, forward, right, up);
@@ -988,8 +1000,8 @@ void fire_grenade (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int s
 	grenade->clipmask = MASK_SHOT;
 	grenade->solid = SOLID_BBOX;
 	grenade->s.effects |= EF_GRENADE;
-	VectorClear (grenade->mins);
-	VectorClear (grenade->maxs);
+	VectorSet(grenade->mins, -1, -1, -1);
+	VectorSet(grenade->maxs, 1, 1, 1);
 	
 	// JOSEPH 30-APR-99 
 	grenade->s.modelindex = gi.modelindex ("models/weapons/grenade/tris.md2");
@@ -1120,15 +1132,16 @@ void rocket_touch (edict_t *ent, edict_t *other, cplane_t *plane, csurface_t *su
 		return;
 	}
 
+	ent->takedamage = DAMAGE_NO;
+
 	// calculate position for the explosion entity
 	VectorMA (ent->s.origin, -0.02, ent->velocity, origin);
 
 	if (other->takedamage)
 	{
-		T_Damage (other, ent, ent->owner, ent->velocity, ent->s.origin, plane->normal, ent->dmg, ent->dmg, 0, MOD_ROCKET);
-		if (!ent->inuse) // rocket got destroyed by the target
-			return;
-		if (hit && dm_realmode->value == 2)
+		hits = 0;
+		T_Damage(other, ent, ent->owner, ent->velocity, ent->s.origin, plane->normal, ent->dmg, ent->dmg, 0, MOD_ROCKET);
+		if (hits && ent->owner->client && dm_realmode->value == 2)
 			ent->owner->client->resp.acchit++;
 	}
 	else
@@ -1187,7 +1200,6 @@ void rocket_touch (edict_t *ent, edict_t *other, cplane_t *plane, csurface_t *su
 
 void rocket_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point, int mdx_part, int mdx_subobject)
 {
-	self->takedamage = DAMAGE_NO;
 	rocket_touch( self, self, NULL, NULL );
 }
 
@@ -1195,6 +1207,9 @@ void rocket_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 void fire_rocket (edict_t *self, vec3_t start, vec3_t dir, int damage, int speed, float damage_radius, int radius_damage)
 {
 	edict_t	*rocket;
+
+	if (self->client)
+		self->client->attacked = true;
 
 	rocket = G_Spawn();
 	VectorCopy (start, rocket->s.origin);
@@ -1218,28 +1233,25 @@ void fire_rocket (edict_t *self, vec3_t start, vec3_t dir, int damage, int speed
 	rocket->dmg = damage;
 	rocket->radius_dmg = radius_damage;
 	rocket->dmg_radius = damage_radius;
-	// JOSEPH 29-MAR-99
-	//rocket->s.sound = gi.soundindex ("weapons/bazooka/rockfly.wav");
-	// END JOSEPH
+	rocket->s.sound = gi.soundindex ("weapons/rocket_launcher/rl_rocket.wav");
 	rocket->classname = "rocket";
 
 	rocket->health = 10;
 	rocket->takedamage = DAMAGE_YES;
 	rocket->die = rocket_die;
 
-	// gi.sound (self, CHAN_WEAPON, gi.soundindex ("weapons/bazooka/baz_fire.wav"), 1, ATTN_NORM, 0);
-
 	gi.linkentity (rocket);
 
 	// if antilag is enabled, compensate for launch delay on single shots (not from button being held down)
-	if (antilag->value && self->client && !self->client->pers.noantilag && self->client->weapon_thunk)
+	if (sv_antilag && (int)sv_antilag->value && self->client && self->client->weapon_thunk)
 	{
-		rocket->launch_delay = self->client->ping / 2 // network delay (assuming each way takes half of ping time)
-			- (curtime - level.frameStartTime); // minus time since last server frame
+		rocket->launch_delay = (self->client->ping / 2 // network delay (assuming each way takes half of ping time)
+			- (Sys_Milliseconds() - level.framestarttime)) // minus time since last server frame
+			/ 1000.0;
 		if (rocket->launch_delay < 0)
 			rocket->launch_delay = 0;
-		if (rocket->launch_delay > 200)
-			rocket->launch_delay = 200; // limit it to 200ms
+		if (rocket->launch_delay > 0.2)
+			rocket->launch_delay = 0.2; // limit it to 200ms
 	}
 	else
 		rocket->launch_delay = 0;
@@ -1253,48 +1265,102 @@ fire_rail
 */
 void fire_rail (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 {
-	vec3_t		from;
+	static const int laser_colors[] = { 922, 972, 292, 259, 929 }; // RGB
+
 	vec3_t		end;
+	vec3_t		lasthit, lastplane;
 	trace_t		tr;
 	edict_t		*ignore;
-	int			mask;
-	qboolean	water;
+	int			color;
+	int			hit = 0;
 
-	VectorMA (start, 8192, aimdir, end);
-	VectorCopy (start, from);
-	ignore = self;
-	water = false;
-	mask = MASK_SHOT|CONTENTS_SLIME|CONTENTS_LAVA;
-	while (ignore)
+	if (self->client)
 	{
-		tr = gi.trace (from, NULL, NULL, end, ignore, mask);
+		self->client->resp.accshot++;
+		self->client->attacked = true;
+	}
+	hits = 0;
 
-		if (tr.contents & (CONTENTS_SLIME|CONTENTS_LAVA))
-		{
-			mask &= ~(CONTENTS_SLIME|CONTENTS_LAVA);
-			water = true;
-		}
-		else
-		{
-			if ((tr.ent->svflags & SVF_MONSTER) || (tr.ent->client))
-				ignore = tr.ent;
-			else
-				ignore = NULL;
-
-			if ((tr.ent != self) && (tr.ent->takedamage))
-				T_Damage (tr.ent, self, self, aimdir, tr.endpos, tr.plane.normal, damage, kick, 0, MOD_RAILGUN);
-		}
-
-		VectorCopy (tr.endpos, from);
+	if (teamplay->value)
+		color = self->client->pers.team == 2;
+	else
+	{
+		color = self->client->pers.lasercolor;
+		if (color < 0 || color > 4)
+			color = 0;
 	}
 
-	// send gun puff / flash
+	VectorMA (start, 8192, aimdir, end);
+	while (1)
+	{
+		tr = AlphaTrace(start, NULL, NULL, end, self, MASK_SHOT);
+		VectorCopy (tr.endpos, lasthit);
+		VectorCopy (tr.plane.normal, lastplane);
+		if (!tr.ent->takedamage)
+			break;
+		T_Damage (tr.ent, self, self, aimdir, tr.endpos, tr.plane.normal, damage, kick, 0, MOD_RAILGUN);
+		if (tr.ent->solid)
+			break;
+	}
+
+	if (instajump->value > 0)
+	{
+		const float radius = 110;
+		float dist = VectorDistance(self->s.origin, lasthit);
+		if (dist < radius)
+		{
+			vec3_t	kvel;
+			VectorScale (aimdir, -instajump->value * (1.0 - dist/radius), kvel);
+			VectorAdd (self->velocity, kvel, self->velocity);
+
+			if (self->client && !hit && aimdir[2] < -0.2) // don't count ground shots (jumps) in accuracy stat
+				self->client->resp.accshot--;
+		}
+	}
+
+	if (tr.surface->flags & SURF_SKY)
+		VectorMA (lasthit, -2, lastplane, lasthit); // prevent impact particles
+	else
+		VectorMA (lasthit, 0.5, lastplane, lasthit);
+
+	{ // show laser coming from the gun even though shot was from centre
+		vec3_t		forward, right;
+		vec3_t		offset;
+		AngleVectors (self->client->v_angle, forward, right, NULL);
+		VectorSet(offset, 0, self->client->pers.hand == LEFT_HANDED ? -7 : self->client->pers.hand == RIGHT_HANDED ? 7 : 0, -8);
+		G_ProjectSource (start, offset, forward, right, start);
+	}
+
+	// set laser colour for patched clients
+	gi.WriteByte (svc_muzzleflash3);
+	gi.WriteShort (1 + laser_colors[color]);
+	gi.WriteByte (MZ3_RAILTRAIL_COLOR);
+	gi.multicast (self->s.origin, MULTICAST_PHS);
+
 	gi.WriteByte (svc_temp_entity);
 	gi.WriteByte (TE_RAILTRAIL);
 	gi.WritePosition (start);
-	gi.WritePosition (tr.endpos);
-	gi.WriteDir (tr.plane.normal);
+	gi.WritePosition (lasthit);
+	gi.WriteDir (lastplane);
 	gi.multicast (self->s.origin, MULTICAST_PHS);
+
+	if (!gi.inPHS(self->s.origin, lasthit)) // for shots that go into or out of water
+	{
+		gi.WriteByte (svc_muzzleflash3);
+		gi.WriteShort (1 + laser_colors[color]);
+		gi.WriteByte (MZ3_RAILTRAIL_COLOR);
+		gi.multicast (lasthit, MULTICAST_PVS);
+
+		gi.WriteByte (svc_temp_entity);
+		gi.WriteByte (TE_RAILTRAIL);
+		gi.WritePosition (start);
+		gi.WritePosition (lasthit);
+		gi.WriteDir (lastplane);
+		gi.multicast (lasthit, MULTICAST_PVS);
+	}
+
+	if (self->client && hits)
+		self->client->resp.acchit++;
 }
 
 
@@ -1341,7 +1407,7 @@ void bfg_explode (edict_t *self)
 		}
 	}
 
-	self->nextthink = level.time + FRAMETIME;
+	self->nextthink = level.time + 0.1;
 	self->s.frame++;
 	if (self->s.frame == 5)
 		self->think = G_FreeEdict;
@@ -1373,7 +1439,7 @@ void bfg_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf
 	self->s.sound = 0;
 	self->s.effects &= ~EF_ANIM_ALLFAST;
 	self->think = bfg_explode;
-	self->nextthink = level.time + FRAMETIME;
+	self->nextthink = level.time + 0.1;
 	self->enemy = other;
 
 	gi.WriteByte (svc_temp_entity);
@@ -2042,23 +2108,44 @@ void fire_trap (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int spee
 #define	FLAME_RAND_SIZE		0.3		// range from 0.0 -> 2.0
 #define	FLAME_RAND_ALPHA	0.3		// range from 0.0 -> 2.0
 #define	FLAME_START_OFFSET	24.0
-#define	FLAME_LIFETIME		0.8
+//#define	FLAME_LIFETIME		0.8
+#define	FLAME_LIFETIME		0.6
 #define	FLAME_BLUE_LENGTH	42.0
 
-static vec3_t	jmins = {-16, -16,   0};
-static vec3_t	jmaxs = { 16,  16,  24};
+/*static vec3_t	jmins = {-16, -16,   0};
+static vec3_t	jmaxs = { 16,  16,  24};*/
+static vec3_t	jmins = {-2, -2, -4};
+static vec3_t	jmaxs = { 2,  2,  4};
 
 void FlameJunc_Think( edict_t *self )
 {
 	vec3_t	oldorg;
 	trace_t tr;
 
+	// do the damage before moving so that the initial position isn't missed
+//	if (self->biketime < level.time)
+	{
+		// this function is used by target_flamethrower too but with less damage
+		if (!strcmp(self->owner->classname, "target_flamethrower"))
+			T_RadiusDamage_Fire(self, self->owner, self->dmg, NULL, self->dmg_radius);
+		else
+			T_RadiusDamage(self, self->owner, self->dmg * (deathmatch_value ? 3 : 1), NULL, self->dmg_radius, MOD_FLAMETHROWER);
+		self->dmg_radius = 128;
+		self->biketime = level.time;
+	}
+
+	if (self->timestamp <= level.time)
+	{
+		G_FreeEdict(self);
+		return;
+	}
+
 	VectorCopy( self->s.origin, oldorg );
 
 	// move it
-	VectorMA( self->s.origin, FRAMETIME, self->velocity, self->s.origin );
+	VectorMA( self->s.origin, 0.1, self->velocity, self->s.origin );
 
-	tr = gi.trace( oldorg, jmins, jmaxs, self->s.origin, NULL, MASK_SOLID );
+	tr = AlphaTrace( oldorg, jmins, jmaxs, self->s.origin, NULL, MASK_SOLID | MASK_WATER );
 
 	if (tr.fraction < 1)
 	{	// copied from ClipVelocity()
@@ -2068,40 +2155,7 @@ void FlameJunc_Think( edict_t *self )
 		float	change;
 		int		i;
 
-		// go through alpha surfaces
-		if (tr.contents & MASK_ALPHA)
-		{
-			vec3_t	start, unitvel;
-			float	maxdist, dist;
-
-			if (tr.startsolid)
-				maxdist = VectorLength( self->velocity ) * FRAMETIME;
-			else
-				maxdist = VectorLength( self->velocity ) * (1 - tr.fraction) * FRAMETIME;
-
-			VectorNormalize2( self->velocity, unitvel );
-
-			VectorCopy( tr.endpos, start );
-			dist = 4;
-			VectorMA( start, dist, unitvel, start );
-			tr.startsolid = 1;		// to get us started
-
-			while ((dist < maxdist) && tr.startsolid && (tr.contents & MASK_ALPHA))
-			{
-				tr = gi.trace ( start, jmins, jmaxs, self->s.origin, NULL, MASK_SOLID );
-
-				dist += 4;
-				VectorMA( start, 4, unitvel, start );
-			}
-
-			if (dist >= maxdist || tr.fraction == 1)
-			{
-				tr.fraction = 1;
-				goto skip_clip;
-			}
-		}
-
-		backoff = DotProduct (self->velocity, tr.plane.normal) * 1.5;	//slide
+		backoff = DotProduct (self->velocity, tr.plane.normal) * 1.01; // slide
 
 		for (i=0 ; i<3 ; i++)
 		{
@@ -2118,7 +2172,7 @@ void FlameJunc_Think( edict_t *self )
 		if (!self->acc)
 		{
 			// slow it down
-			VectorScale( self->velocity, 0.5, self->velocity );
+			VectorScale(self->velocity, tr.contents & MASK_WATER ? 0.05 : 0.5, self->velocity);
 		}
 
 		self->acc = true;
@@ -2158,21 +2212,6 @@ skip_clip:
 
 //NAV_DrawLine( self->s.old_origin, self->s.origin );
 
-
-	// Now do the damage
-
-//	if (self->biketime < level.time)
-	{
-		T_RadiusDamage( self, self->owner, self->dmg * (deathmatch_value ? 3 : 1), NULL, 128, MOD_FLAMETHROWER );
-		self->biketime = level.time;
-	}
-
-	if (self->timestamp <= level.time)
-	{
-		G_FreeEdict( self );
-		return;
-	}
-
 	self->nextthink = level.time + 0.1;
 }
 
@@ -2189,35 +2228,42 @@ void fire_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int damage,
 	static vec3_t	mins = {-2, -2, -4};
 	static vec3_t	maxs = { 2,  2,  4};
 
-
 	if (self->waterlevel > 1)
 	{
 //		gi.dprintf( "SOUND TODO: Flamethrower under water\n" );
 		return;
 	}
 
+	if (self->client)
+		self->client->attacked = true;
 
-	vectoangles (forward, dir);
-	AngleVectors (dir, xforward, xright, xup);
+	vectoangles(forward, dir);
+	AngleVectors(dir, xforward, xright, xup);
+	if (self->client->pers.hand == LEFT_HANDED)
+		VectorInverse(xright);
 
 	// find the start position (using same as CL_FlameEffects() )
-	VectorCopy( self->s.origin, org );
-	org[2] -= 32;
+/*	VectorCopy( self->s.origin, org );
 	VectorMA	( org, FLAME_START_OFFSET, forward, org );
 	VectorMA	( org, 7, xright, org );
-	org[2] += 64.5;
+	org[2] += 30.5;
 	VectorMA	( org, -5.5, xup, org );
 
 	VectorCopy( org, start );
 	VectorMA( start, 8, xup, start );
-	VectorMA ( start, (FLAME_SPEED*FLAME_LIFETIME), xforward, end );
+	VectorMA ( start, (FLAME_SPEED*FLAME_LIFETIME), xforward, end );*/
 
+	VectorCopy(self->s.origin, org);
+	VectorMA(org, 7, xright, org);
+	org[2] += self->viewheight - 2;
+	VectorCopy(org, start);
 
-	tr = gi.trace (start, mins, maxs, end, self, MASK_SOLID);
-
+	// check for self damage from close surface
 	if (!(self->svflags & SVF_MONSTER))
 	{
-		if (tr.startsolid || tr.fraction * FLAME_SPEED * FLAME_LIFETIME < 32)	// hurt self
+		VectorMA(start, FLAME_START_OFFSET + 32, forward, end);
+		tr = AlphaTrace(start, mins, maxs, end, self, MASK_SOLID);
+		if (tr.fraction < 1)
 		{
 			if (tr.ent->takedamage)
 				T_Damage (tr.ent, self, self, forward, self->s.origin, vec3_origin, damage, kick, 10, mod);
@@ -2228,11 +2274,13 @@ void fire_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int damage,
 		}
 	}
 
+skip_selfdamage:
+
 	// Spawn a junction
 	junc = G_Spawn();
 	VectorMA( org, 0, forward, junc->s.origin );
-	VectorMA( junc->s.origin, -4, xup, junc->s.origin );
-	VectorMA( junc->s.origin, 3, xright, junc->s.origin );
+/*	VectorMA( junc->s.origin, 0, xup, junc->s.origin );
+	VectorMA( junc->s.origin, 4, xright, junc->s.origin );*/
 	VectorScale( forward, FLAME_SPEED, junc->velocity );
 	VectorCopy( forward, junc->last_step_pos );			// last_step_pos is unit vel
 
@@ -2241,11 +2289,12 @@ void fire_flamethrower (edict_t *self, vec3_t start, vec3_t forward, int damage,
 	VectorMA( junc->s.origin, (FLAME_BLUE_LENGTH/FLAME_SPEED) * 2.5, junc->velocity, junc->s.origin );
 
 	// trace the spawning location
-	tr = gi.trace ( oldorg, jmins, jmaxs, junc->s.origin, self, MASK_SOLID );
+	tr = gi.trace ( oldorg, jmins, jmaxs, junc->s.origin, self, MASK_PLAYERSOLID | MASK_WATER );
 
 	VectorCopy( tr.endpos, junc->s.origin );
 
 	junc->dmg = damage;
+	junc->dmg_radius = 64;
 	junc->acc = 0;		// hit wall flag
 	junc->biketime = 0;
 	junc->owner = self;
@@ -2371,7 +2420,7 @@ static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, flo
 	vec3_t		end;
 	float		r;
 	float		u;
-	vec3_t		water_start/*, alpha_start*/;
+	vec3_t		water_start;
 	qboolean	water = false;
 	// JOSEPH 10-JUN-99
 	qboolean	water2 = false;
@@ -2383,6 +2432,9 @@ static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, flo
 //	vec3_t		tempvec;
 	int			conweap = 0;
 	qboolean	is_mdx = false;
+
+	if (self->client)
+		self->client->attacked = true;
 
 	tr = gi.trace (self->s.origin, NULL, NULL, start, self, MASK_SHOT );
 	if (!(tr.fraction < 1.0))
@@ -2405,19 +2457,6 @@ static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, flo
 		}
 
 		tr = gi.trace (start, NULL, NULL, end, self, content_mask);
-
-		if (mod == MOD_BLACKJACK)
-		{
-			conweap = 1; 
-
-			if (tr.ent->client)
-			{
-				if (infront( tr.ent, self ))
-					tr.ent->client->kick_angles[0] = -damage;
-				else	/// hit from behind
-					tr.ent->client->kick_angles[0] =  damage;
-			}
-		}
 
 		// JOSEPH 19-JAN-99
 		if ((mod == MOD_BLACKJACK) || (mod == MOD_CROWBAR))
@@ -2825,14 +2864,10 @@ qboolean fire_blackjack (edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 {
 	qboolean	rval;
 
-	G_DoTimeShiftFor(self);
-
 	if (self->client)
 		rval = fire_concussion (self, start, aimdir, 48, damage, kick, TE_GUNSHOT, 0, 0, mod);
 	else
 		rval = fire_concussion (self, start, aimdir, 48, damage, kick, TE_GUNSHOT, 0, 0, mod);
-
-	G_UndoTimeShiftFor(self);
 
 	return (rval);
 }
@@ -2848,17 +2883,13 @@ qboolean fire_crowbar (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 	qboolean	rval;
 	float		dist=48;
 
-	if (deathmatch_value)	// Ridah, give it more range in deathmatch
-		dist *= 1.5;
-
-	G_DoTimeShiftFor(self);
+/*	if (deathmatch_value)	// Ridah, give it more range in deathmatch
+		dist *= 1.5;*/
 
 	if (self->client)
 		rval = fire_concussion (self, start, aimdir, dist, damage, kick, TE_GUNSHOT, 0, 0, mod);
 	else
 		rval = fire_concussion (self, start, aimdir, dist, damage, kick, TE_GUNSHOT, 0, 0, mod);
-
-	G_UndoTimeShiftFor(self);
 
 	return (rval);
 }

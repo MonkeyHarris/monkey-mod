@@ -75,7 +75,7 @@ gibs
 void gib_think (edict_t *self)
 {
 	self->s.frame++;
-	self->nextthink = level.time + FRAMETIME;
+	self->nextthink = level.time + 0.1;
 
 	if (self->s.frame == 10)
 	{
@@ -107,7 +107,7 @@ void gib_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf
 		{
 			self->s.frame++;
 			self->think = gib_think;
-			self->nextthink = level.time + FRAMETIME;
+			self->nextthink = level.time + 0.1;
 		}
 	}
 }
@@ -337,7 +337,7 @@ void GibEntity( edict_t *self, edict_t *inflictor, float damage )
 	gi.WriteByte (TE_GIBS);
 	gi.WritePosition (self->s.origin);
 	gi.WriteDir (dir);
-	gi.WriteByte ( 16 );	// number of gibs
+	gi.WriteByte ( dm_realmode->value == 3 ? 8 : 16 );	// number of gibs
 	gi.WriteByte ( (damage*2 > 128 ? 128 : (int)(damage*2)) );	// scale of direction to add to velocity
 	gi.WriteByte ( 16 );	// random origin offset scale
 	gi.WriteByte ( 100 );	// random velocity scale
@@ -346,8 +346,15 @@ void GibEntity( edict_t *self, edict_t *inflictor, float damage )
 
 	for (n= 0; n < 6; n++)
 	{
-
-		VelocityForDamage (damage, vel);
+		// put first one straight below
+		if (!n)
+			VectorSet(vel, 0, 0, self->mins[2] - 50);
+		else
+		{
+			VelocityForDamage (damage, vel);
+			VectorScale(vel, 0.5, vel);
+			VectorMA(vel, 150, dir, vel);
+		}
 
 		// spawn a decal in this direction
 		for (m=0; m<4; m++)	// try 4 times with a different Z value
@@ -357,7 +364,8 @@ void GibEntity( edict_t *self, edict_t *inflictor, float damage )
 			trace_t	tr;
 
 			VectorCopy( vel, bdir );
-			bdir[2] -= random()*bdir[2]*(1+4*random());
+			if (n)
+				bdir[2] -= random()*bdir[2]*(1+4*random());
 
 			VectorAdd( self->s.origin, bdir, dorg );
 
@@ -375,6 +383,8 @@ void GibEntity( edict_t *self, edict_t *inflictor, float damage )
 				}
 			}
 
+			if (!n)
+				break;
 		}
 	}
 
@@ -769,7 +779,7 @@ Just for the debugging level.  Don't use
 void TH_viewthing(edict_t *ent)
 {
 	ent->s.frame = (ent->s.frame + 1) % 7;
-	ent->nextthink = level.time + FRAMETIME;
+	ent->nextthink = level.time + 0.1;
 }
 
 void SP_viewthing(edict_t *ent)
@@ -828,6 +838,12 @@ void AddLightSource(edict_t *self)
 		return;
 	}
 
+	if (VectorCompare(self->rotate, vec3_origin))
+	{
+		gi.dprintf("light color not set at %s, discarding\n", vtos(self->s.origin));
+		return;
+	}
+
 	if (self->dmg_radius <= 0.0)
 		self->dmg_radius = 1.0;
 
@@ -849,127 +865,147 @@ void AddLightSource(edict_t *self)
 void LightConfigstrings ()
 {
 	char	str[256];
-	char	fullstr[256];
-	int		i, inc, j;
-
-	fullstr[0] = str[0] = '\0';
-	inc = 0;
-	j = 0;
+	int		i;
 
 	for (i=0; i<level.num_light_sources; i++)
 	{
-
 		sprintf( str, 
-			"%5i %5i %5i %1.1f %1.1f %1.1f %4i %3i",		// "99999 99999 99999 9.9 9.9 9.9 9999 999"
+//			"%5i %5i %5i %1.1f %1.1f %1.1f %4i %3i",		// "99999 99999 99999 9.9 9.9 9.9 9999 999"
+			"%i %i %i %.1f %.1f %.1f %i %i",
 			(int)level.light_orgs[i][0], (int)level.light_orgs[i][1], (int)level.light_orgs[i][2],
 			level.light_colors[i][0], level.light_colors[i][1], level.light_colors[i][2],
 			(int)level.light_values[i],
 			(int)level.light_styles[i]);
 
-		strcat( fullstr, str );
-
-//		if (inc++)
-		{
-			gi.configstring (CS_JUNIORS + j++, fullstr );
-
-			fullstr[0] = '\0';
-			inc = 0;
-		}
-//		else	// add the seperator
-//		{
-//			strcat( fullstr, " : " );
-//		}
+		gi.configstring (CS_JUNIORS + i, str );
 	}
-
-	i -= 1;
-
-	if (inc)
-		gi.configstring (CS_JUNIORS + (int)floor(i/2), fullstr );
 }
 
+// tweaked
 void UpdateDirLights( edict_t *self )
 {
-	int	i, ent_lights=0;
+	int	i, ent_lights = 0;
 	vec3_t	vec;
 	int j;
-
+	int indexes[5];
+	float intensities[5];
+	float intensity;
 
 	for (i=0; i<level.num_light_sources; i++)
 	{
-		
 		VectorSubtract( level.light_orgs[i], self->s.origin, vec );
 
 // trivia reject 
 
-		// lights less that 100 are rejected by default done in sp_light
+		intensity = level.light_values[i] - VectorLength(vec);
+		if (intensity < 0)
+			continue;
 
-		{
-			float length;
-
-			length = VectorLength (vec);
-
-			if (((level.light_values[i]) - length) < 0)
-				continue;
-		}
+		intensity *= (level.light_colors[i][0] + level.light_colors[i][1] + level.light_colors[i][2]) / 3;
+		if (ent_lights == 5 && intensity < intensities[4])
+			continue;
 
 		if (!gi.inPVS(self->s.origin, level.light_orgs[i]))
 			continue;
 
 		{
 			vec3_t	spot1;
-			vec3_t	spot2;
 			trace_t	trace;
 
 			VectorCopy (self->s.origin, spot1);
-			spot1[2] += self->viewheight;
-			VectorCopy (level.light_orgs[i], spot2);
-			trace = gi.trace (spot1, vec3_origin, vec3_origin, spot2, self, MASK_OPAQUE);
-			
+			spot1[2] += self->maxs[2];
+			trace = gi.trace (level.light_orgs[i], vec3_origin, vec3_origin, spot1, self, MASK_OPAQUE);
+
 			if (trace.fraction != 1.0)
-				continue;
+			{
+				if (trace.fraction > 0.9)
+				{
+					spot1[2] -= self->maxs[2];
+					trace = gi.trace (level.light_orgs[i], vec3_origin, vec3_origin, spot1, self, MASK_OPAQUE);
+				}
+				if (trace.fraction != 1.0)
+					continue;
+			}
 		}
 
 // passed normal tests. if we've used all lights, look for one to replace
 
-		if (ent_lights >= MAX_MODEL_DIR_LIGHTS)
+		for (j = 0; j < ent_lights; j++)
 		{
-			for (j=0; j<MAX_MODEL_DIR_LIGHTS; j++)
+			if (intensities[j] < intensity)
 			{
-				if (	(self->s.model_lighting.light_intensities[j] - VectorDistance( self->s.origin, self->s.model_lighting.light_orgs[j] ))
-					<	(level.light_values[i] - VectorDistance( self->s.origin, level.light_orgs[i] )))
+				if (j < 4)
 				{
-					break;	// replace this light
+					// shift dimmer lights
+					memmove(indexes + j + 1, indexes + j, (4 - j) * sizeof(int));
+					memmove(intensities + j + 1, intensities + j, (4 - j) * sizeof(float));
 				}
+				break;	// replace this light
 			}
-
-			if (j == MAX_MODEL_DIR_LIGHTS)
-				continue;		// no light to replace
-		}
-		else
-		{
-			j = ent_lights;
 		}
 
-// end reject test
+		if (j == 5)
+			continue;		// no light to replace
 
-		self->s.model_lighting.light_indexes[j] = i;
+		indexes[j] = i;
+		intensities[j] = intensity;
 
-		self->s.model_lighting.light_intensities[j] = level.light_values[i];
-		VectorCopy( level.light_colors[i], self->s.model_lighting.light_colors[j] );
-		VectorCopy( level.light_orgs[i], self->s.model_lighting.light_orgs[j] );
-		VectorNormalize( vec );
-		VectorCopy( vec, self->s.model_lighting.light_vecs[j] );
-		self->s.model_lighting.light_styles[j] = level.light_styles[i];
-
-		if (showlights->value)
-			NAV_DrawLine( self->s.origin, level.light_orgs[i] );
-
-		if (ent_lights < MAX_MODEL_DIR_LIGHTS)
+		if (ent_lights < 5)
 			ent_lights++;
-
 	}
 
-	if (showlights->value)
+	if (ent_lights && self->client)
+	{
+		if (intensities[0] < 30)
+			ent_lights = 0; // too dark
+	}
+
+	if (!ent_lights && self->s.model_lighting.num_dir_lights)
+	{
+		i = self->s.model_lighting.light_indexes[0];
+		VectorSubtract(level.light_orgs[i], self->s.origin, vec);
+		intensity = level.light_values[i] - VectorLength(vec);
+		if (intensity > 200)
+			return; // keep existing lighting
+	}
+
+	if (ent_lights > MAX_MODEL_DIR_LIGHTS)
+	{
+		// try to have some backlight with directional lighting enabled even if not brightest
+		if (self->s.renderfx2 & RF2_DIR_LIGHTS)
+		{
+			float angle0, angle;
+			VectorSubtract(level.light_orgs[indexes[0]], self->s.origin, vec);
+			angle0 = atan2(vec[1], vec[0]);
+			for (j = 1; j < ent_lights; j++)
+			{
+				i = indexes[j];
+				VectorSubtract(level.light_orgs[i], self->s.origin, vec);
+				angle = atan2(vec[1], vec[0]) - angle0;
+				if (angle < 0)
+					angle += 2 * M_PI;
+				if (angle > M_PI * 0.7 && angle < M_PI * 1.3)
+				{
+					if (j >= MAX_MODEL_DIR_LIGHTS)
+						indexes[MAX_MODEL_DIR_LIGHTS - 1] = i;
+					break;
+				}
+			}
+		}
+		ent_lights = MAX_MODEL_DIR_LIGHTS;
+	}
+
+	// fill light info
+	for (j = 0; j < ent_lights; j++)
+	{
+		i = indexes[j];
+		self->s.model_lighting.light_indexes[j] = i;
+
+		if (showlights->value && self->client)
+			NAV_DrawLine(self->s.origin, level.light_orgs[i]);
+	}
+
+	if (showlights->value && self->client)
 		gi.dprintf ("num lights %d\n", ent_lights);
 
 	self->s.model_lighting.num_dir_lights = ent_lights;
@@ -1153,7 +1189,8 @@ void SP_Flare (edict_t *self)
 		char	str[256];
 
 		sprintf( str, 
-			"%3i %1i %4.1f %4.1f %4.1f %3.0f",		// "999 9 9999.9 9999.9 9999.9 999" length = 30
+//			"%3i %1i %4.1f %4.1f %4.1f %3.0f",		// "999 9 9999.9 9999.9 9999.9 999" length = 30
+			"%i %i %.1f %.1f %.1f %.0f",
 			(int)lf.lightstyle,
 			(int)lf.type,
 			lf.pos[0], lf.pos[1], lf.pos[2],
@@ -2410,10 +2447,6 @@ void teleporter_touch (edict_t *self, edict_t *other, cplane_t *plane, csurface_
 	VectorClear (other->client->ps.viewangles);
 	VectorClear (other->client->v_angle);
 
-	// we don't want players being backward-reconciled back through teleporters
-	if (antilag->value)
-		G_ResetHistory(other);
-
 	// kill anything at the destination
 	KillBox (other);
 
@@ -3174,7 +3207,7 @@ void beacon_think (edict_t *ent)
 
 	ignore = ent;
  
-	ent->s.angles[YAW] += anglemod(level.time * 0.1);
+	ent->s.angles[YAW] += anglemod(level.time * FRAMETIME);
  
 	AngleVectors (ent->s.angles, forward, NULL, NULL );
 
@@ -3208,4 +3241,129 @@ void SP_sfx_beacon (edict_t *ent)
 
 	gi.linkentity (ent);
 
+}
+
+/*QUAKED misc_model (.0 .8 .8) (-16 -16 -16) (16 16 16) LOOP_ANIM DIR_LIGHT FULL_BRI SOLID ALPHA GLOW NO_SHADOW ROTATE
+model=""
+health #       =explode, take # damage
+dmg #          =explode particle size
+height #       =bbox max height. min is set to -16
+distance #     =XY min/max width (rounded to 8)
+spawnflags 1   =looped anim
+spawnflags 2   =directional lighting
+spawnflags 4   =fullbright
+spawnflags 8   =solid
+spawnflags 16  =alpha. 32bit texture. will be chrome if unchecked
+spawnflags 32  =glow. match item pickups
+spawnflags 64  =noshadown
+spawnflags 128 =rotate
+*/
+void misc_model_think(edict_t *self)
+{
+	self->s.frame++;
+	self->nextthink = level.time + 0.1;
+}
+
+void SP_misc_model(edict_t *ent)
+{
+	gi.setmodel(ent, ent->model);
+	ent->s.skinnum = ent->skin;
+
+	// assume biggish bbox to prevent culling
+//	VectorSet(ent->mins, -32, -32, -32);
+//	VectorSet(ent->maxs, 32, 32, 32);
+	VectorSet(ent->mins, -16, -16, -16);
+	VectorSet(ent->maxs, 16, 16, 16);
+
+#if 0
+	if (strstr(ent->model, ".mdx"))
+	{
+		int i;
+		ent->s.num_parts++;
+		ent->s.model_parts[PART_HEAD].modelindex = gi.modelindex(ent->model);
+		for (i = 0; i < MAX_MODELPART_OBJECTS; i++)
+			ent->s.model_parts[PART_HEAD].skinnum[i] = ent->skin;
+		gi.GetObjectBounds(ent->model, &ent->s.model_parts[0]);
+		if (ent->s.model_parts[PART_HEAD].object_bounds[0] > 0)
+		{
+			VectorCopy(g_objbnds[ent->s.model_parts[0].object_bounds[0] - 1][0].mins, ent->mins);
+			VectorCopy(g_objbnds[ent->s.model_parts[0].object_bounds[0] - 1][0].maxs, ent->maxs);
+			ent->solid = SOLID_BBOX;
+		}
+	}
+#endif
+
+	//shootable
+	if (ent->health)
+	{
+		void metal_die(edict_t * self, edict_t * inflictor, edict_t * attacker,
+			int damage, vec3_t point, int mdx_part, int mdx_subobject);
+		ent->max_health = ent->health;
+		ent->die = metal_die;
+		ent->takedamage = DAMAGE_YES;
+	}
+
+	//height
+	if (st.height)
+	{
+		ent->maxs[2] = (st.height + 7) & ~7;//shift up to nearest 8x
+		//should this subtract the 16?
+	}
+
+	//width.. 
+	if (st.distance)
+	{
+		int rad = (st.distance + 7) & ~7;
+		ent->mins[0] = ent->mins[1] = -rad;
+		ent->maxs[0] = ent->maxs[1] = rad;
+	}
+
+	//looped anim
+	if (ent->spawnflags & 1)
+	{
+		ent->s.renderfx2 |= RF2_MODULUS_FRAME;
+		ent->think = misc_model_think;
+		ent->nextthink = level.time + 0.1;
+	}
+
+	//directional lighting
+	if (ent->spawnflags & 2)
+		ent->s.renderfx2 |= RF2_DIR_LIGHTS;
+
+	//fullbright
+	if (ent->spawnflags & 4)
+	{
+		ent->s.renderfx |= RF_FULLBRIGHT;
+		//remove dir lights?
+	}
+
+	//solid
+	if (ent->spawnflags & 8)
+	{
+		ent->solid = SOLID_BBOX;
+		ent->movetype = MOVETYPE_NONE;
+		ent->svflags |= SVF_PROP;
+		ent->surfacetype = SURF_METAL; //trace
+	}
+
+	//use alpha channel as transparent instead of reflection
+	if (ent->spawnflags & 16)
+	{
+		ent->surfacetype |= SURF_ALPHA;
+		ent->s.renderfx2 |= RF2_SURF_ALPHA;
+	}
+
+	//glow
+	if (ent->spawnflags & 32)
+		ent->s.renderfx |= RF_GLOW;
+
+	//no shadow
+	if (ent->spawnflags & 64)
+		ent->s.renderfx2 |= RF2_NOSHADOW;
+
+	//rotate
+	if (ent->spawnflags & 128)
+		ent->s.effects |= EF_ROTATE;
+
+	gi.linkentity(ent);
 }

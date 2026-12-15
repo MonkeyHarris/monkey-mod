@@ -1,12 +1,6 @@
 
 #include "g_local.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
-
 field_t fields[] = {
 	{"classname", FOFS(classname), F_LSTRING},
 	{"model", FOFS(model), F_LSTRING},
@@ -189,9 +183,6 @@ field_t fields[] = {
 
 };
 
-
-char cmd_check[8];
-
 /*
 ============
 InitGame
@@ -261,23 +252,9 @@ void InitGame (void)
 	password = gi.cvar ("password", "", CVAR_USERINFO);
 	filterban = gi.cvar ("filterban", "1", 0);
 
-	antilag = gi.cvar("antilag", "1", CVAR_SERVERINFO);
 	props = gi.cvar("props", "0", 0);
-
+	shadows = gi.cvar("shadows", "1", 0);
 	bonus = gi.cvar("bonus", "0", 0);
-
-	if (kpded2 && (int)gi.cvar("sv_uptime", "0", 0)->value)
-	{
-		// kpded2's uptime status is enabled, so disable ours
-		starttime = 0;
-	}
-	else
-	{
-		char buf[20];
-		Com_sprintf(buf, sizeof(buf), "%d", time(NULL));
-		starttime = atoi(gi.cvar("starttime", buf, 0)->string);
-		gi.cvar("uptime", "", CVAR_SERVERINFO);
-	}
 
 	g_select_empty = gi.cvar ("g_select_empty", "0", CVAR_ARCHIVE);
 
@@ -305,8 +282,6 @@ void InitGame (void)
 
 	showlights =  gi.cvar ("showlights", "0", 0);
 
-	timescale = gi.cvar("timescale", "1.0", 0);
-
 	// speed hack fix
 	gi.cvar_set("sv_enforcetime", "1");
 
@@ -317,7 +292,8 @@ void InitGame (void)
 
 	g_cashspawndelay = gi.cvar("g_cashspawndelay", "5", CVAR_ARCHIVE|CVAR_LATCH);
 
-	dm_realmode = gi.cvar( "dm_realmode", "0", CVAR_LATCH|CVAR_SERVERINFO);
+	dm_realmode = gi.cvar( "dm_realmode", "0", CVAR_LATCH|CVAR_SERVERINFO|CVAR_NORELOAD);
+	instajump = gi.cvar("instajump", "700", dm_realmode->value == 3 ? CVAR_SERVERINFO : 0);
 	
 	g_mapcycle_file = gi.cvar( "g_mapcycle_file", "", 0);
 // Ridah, done.
@@ -350,79 +326,44 @@ void InitGame (void)
 	gi.cvar_set("deathmatch", "1");
 	gi.cvar_set("coop", "0");
 
-	i = proccess_ini_file();
-	if (i != OK)
-		gi.dprintf("Error opening comp ini file\n");
-	else
-		gi.dprintf("Processed comp.ini file\n");
+	// load config
+	LoadConfig();
 
-	if (!map_list_filename[0])
-		strcpy(map_list_filename, g_mapcycle_file->string);
-
-	if (map_list_filename[0])
-	{
-		i = read_map_file();
-		if (i != OK)
-			gi.dprintf("Error opening map list file (%s)\n", map_list_filename);
-		else
-			gi.dprintf("Processed map list file (%s)\n", map_list_filename);
-	}
-	if (!num_maps)
-		allow_map_voting = false;
-
-	cmd_check[0] = '\176';
-	for (i=1; i<7; i++)
-		cmd_check[i] = 'A'+(rand()%26)+(rand()&32);
+	cmd_check[0] = '\177';
+	for (i=1; i<3; i++)
+		cmd_check[i] = 'A'+(rand()%26);
 	cmd_check[i] = 0;
 
-	// load & initialize GeoIP library
-	if (!disable_geoip)
-	{
-#ifdef _WIN32
-		HINSTANCE libgeoip = LoadLibrary("GeoIP");
-#else
-		void *libgeoip = dlopen("libGeoIP.so.1", RTLD_LAZY|RTLD_LOCAL);
-#endif
-		if (libgeoip)
-		{
-			void* (*_GeoIP_new)(int flags);
-#ifdef _WIN32
-			*(void**)&_GeoIP_new = GetProcAddress(libgeoip, "GeoIP_new");
-			*(void**)&_GeoIP_delete = GetProcAddress(libgeoip, "GeoIP_delete");
-			*(void**)&_GeoIP_country_name_by_addr = GetProcAddress(libgeoip, "GeoIP_country_name_by_addr");
-#else
-			_GeoIP_new = dlsym(libgeoip, "GeoIP_new");
-			_GeoIP_delete = dlsym(libgeoip, "GeoIP_delete");
-			_GeoIP_country_name_by_addr = dlsym(libgeoip, "GeoIP_country_name_by_addr");
-#endif
-			geoip = _GeoIP_new(0);
-			if (!geoip)
-			{
-#ifdef _WIN32
-				FreeLibrary(libgeoip);
-#else
-				dlclose(libgeoip);
-#endif
-				gi.dprintf("Failed to load GeoIP database\n");
-			}
-			else
-				gi.dprintf("Loaded GeoIP database\n");
-		}
-	}
-
+	framerate = 10;
 	if (kpded2)
 	{
 		/*
 			enable kpded2 features:
+			GMF_CLIENTNOENTS - removes everything when spectating is disabled
 			GMF_CLIENTPOV - improved eyecam chase mode
 			GMF_CLIENTTEAM - team info in server browsers
-			GMF_CLIENTNOENTS - removes everything when spectating is disabled
+			GMF_VARIABLE_FPS - supports variable server FPS (sv_fps)
 			GMF_WANT_ALL_DISCONNECTS - cancelled connection notifications
+			GMF_WANT_COUNTRY - receive country info in ClientConnect
 		*/
-		char buf[10];
-		sprintf(buf, "%d", GMF_CLIENTPOV | GMF_CLIENTNOENTS | GMF_WANT_ALL_DISCONNECTS | (teamplay->value ? GMF_CLIENTTEAM : 0));
-		gi.cvar_forceset("g_features", buf);
+		gi.cvar_forceset("g_features", va("%d", GMF_CLIENTPOV | GMF_CLIENTNOENTS | GMF_WANT_ALL_DISCONNECTS
+			| GMF_WANT_COUNTRY | GMF_VARIABLE_FPS | (teamplay->value ? GMF_CLIENTTEAM : 0)));
+
+		if ((int)gi.cvar("sv_features", "", 0)->value & GMF_VARIABLE_FPS)
+			framerate = gi.cvar("sv_fps", "10", CVAR_LATCH)->value;
+
+		sv_antilag = gi.cvar("sv_antilag", NULL, 0);
 	}
+	else if (patched >= 11)
+	{
+		// enable variable FPS when hosted by a supporting patched client
+		cvar_t *sv_fps = gi.cvar("sv_fps", NULL, CVAR_LATCH);
+		if (sv_fps)
+			framerate = sv_fps->value;
+	}
+	frametime = 1.0 / framerate;
+	if (!sv_antilag)
+		gi.dprintf("Anti-lag is not available. Please use the latest kpded2 version for that.\n");
 }
 
 //=========================================================

@@ -571,7 +571,7 @@ void M_MoveFrame (edict_t *self)
 		highest_frame = move->lastframe;
 	}
 
-	self->nextthink = level.time + FRAMETIME;
+	self->nextthink = level.time + 0.1;
 
 	if ((self->cast_info.nextframe) && (self->cast_info.nextframe >= lowest_frame) && (self->cast_info.nextframe <= highest_frame))
 	{
@@ -654,7 +654,6 @@ void M_MoveFrame (edict_t *self)
 		move->frame[index].thinkfunc (self);
 }
 
-#if 0	// single player stuff
 // thug2 HACK
 extern mmove_t thug2_move_ambstand1;
 extern void thug2_stand_up( edict_t *self );
@@ -663,24 +662,12 @@ extern void thug2_avoid ( edict_t *self, edict_t *other, qboolean face );
 
 void cast_think (edict_t *self)
 {
-#include "ai_thug2.h"
+//#include "ai_thug2.h"
 
 
 	// Ridah, turn it off before each frame, so it's only on when being fired
 	self->s.renderfx2 &= ~RF2_FLAMETHROWER;
 	
-
-	// Ridah, if in cutscene, only let those in the scene actually think
-	if (level.cut_scene_time)
-	{
-//		if (!gi.inPVS(self->s.origin, level.cut_scene_origin))
-		if (self->cast_group == 1)
-		{
-			self->nextthink = level.time + 0.3;
-			return;
-		}
-	}
-
 	if (self->enemy && (self->enemy->health <= 0))
 	{
 		self->enemy = NULL;
@@ -702,14 +689,14 @@ void cast_think (edict_t *self)
 		self->cast_info.aiflags &= ~AI_TAKECOVER_IGNOREHEALTH;
 
 	// Another HACK, so thug_sit's do the proper sit -> stand animation when they need to
-	if (	self->health > 0
+/*	if (	self->health > 0
 		&&	self->cast_info.avoid == thug2_avoid
 		&&	self->cast_info.move_stand != &thug2_move_ambstand1
 		&&	(	(self->cast_info.currentmove->firstframe < FRAME_ambsit1_01)
 			 ||	(self->cast_info.currentmove->firstframe > FRAME_cards7_18)))
 	{	// they're doing something other than sitting, so clear the flag and prevent them from sitting again
 		thug2_stand_up( self );
-	}
+	}*/
 
 	// so we know how far we've fallen from
 	if (!self->groundentity)
@@ -817,7 +804,7 @@ Using a cast member makes it:
 */
 void cast_use (edict_t *self, edict_t *other, edict_t *activator)
 {
-	cast_memory_t	*mem;
+/*	cast_memory_t	*mem;
 
 	if (self->next_combattarget)
 	{
@@ -845,7 +832,7 @@ void cast_use (edict_t *self, edict_t *other, edict_t *activator)
 	if (!mem || (mem->memory_type == MEMORY_TYPE_FRIEND))
 		return;
 
-	AI_MakeEnemy ( self, activator, 0 );
+	AI_MakeEnemy ( self, activator, 0 );*/
 
 }
 
@@ -887,15 +874,15 @@ void cast_triggered_spawn_use (edict_t *self, edict_t *other, edict_t *activator
 	self->nextthink = level.time + FRAMETIME;
 
 // Ridah, try to add them to the character list
-	if (!AddCharacterToGame(self))
+/*	if (!AddCharacterToGame(self))
 	{
 		G_FreeEdict (self);
 		return;
-	}
+	}*/
 // Ridah, done.
 
-	if (activator->client && (self->spawnflags & 1))
-		AI_MakeEnemy (self, activator, 0);
+/*	if (activator->client && (self->spawnflags & 1))
+		AI_MakeEnemy (self, activator, 0);*/
 
 	self->use = cast_use;
 }
@@ -935,7 +922,7 @@ void cast_death_use (edict_t *self)
 	else
 	{
 		// So we can process a death even if they don't have a ->deathtarget
-		EP_CastUse( self, self, self->enemy );
+//		EP_CastUse( self, self, self->enemy );
 
 		return;		// Ridah, added this since we don't clear the ->target at startup anymore, and we don't went to fire a path_corner when we die
 	}
@@ -951,7 +938,7 @@ void cast_death_use (edict_t *self)
 
 qboolean cast_start (edict_t *self)
 {
-	if (deathmatch_value)
+/*	if (deathmatch_value)
 	{
 		G_FreeEdict (self);
 		return false;
@@ -968,14 +955,14 @@ qboolean cast_start (edict_t *self)
 	AI_InitMemory( self );
 	EP_SetNameIndex( self );
 
-	EP_SpawnFlags (self);
+	EP_SpawnFlags (self);*/
 
 	self->s.renderfx2 |= RF2_DIR_LIGHTS;
 //self->s.renderfx2 |= RF2_FLAMETHROWER;
 
 //self->flags |= FL_GODMODE;
 
-	level.total_monsters++;
+//	level.total_monsters++;
 
 	self->cast_info.standing_max_z = self->maxs[2];
 
@@ -1004,8 +991,8 @@ qboolean cast_start (edict_t *self)
 	// talk by default
 	self->cast_info.aiflags |= AI_TALK;
 
-	if (!self->cast_info.checkattack)
-		self->cast_info.checkattack = AI_CheckAttack;
+/*	if (!self->cast_info.checkattack)
+		self->cast_info.checkattack = AI_CheckAttack;*/
 	VectorCopy (self->s.origin, self->s.old_origin);
 
 // Ridah, new AI system
@@ -1211,7 +1198,7 @@ void walking_cast_start_go (edict_t *self)
 
 void walking_cast_start (edict_t *self)
 {
-
+#define MODEL_SCALE		1.000000
 	if (!self->cast_info.scale)
 		self->cast_info.scale = MODEL_SCALE;
 
@@ -1271,10 +1258,6 @@ void swimming_cast_start (edict_t *self)
 
 qboolean DeathByGib( edict_t *self, edict_t *inflictor, edict_t *attacker, float damage )
 {
-	// Ridah, never show gibs if parental lock is on
-	if (cl_parental_lock->value)
-		return false;
-
 	if (inflictor->client)
 		return false;
 
@@ -1287,4 +1270,3 @@ qboolean DeathByGib( edict_t *self, edict_t *inflictor, edict_t *attacker, float
 		return (damage >= 50);
 	}
 }
-#endif
