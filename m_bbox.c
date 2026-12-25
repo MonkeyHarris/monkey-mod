@@ -43,7 +43,7 @@ trace_t MDX_HitCheck (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3
 
 	bbox_cnt = 0;
 
-	AngleVectors (mdx_bbox[bbox_cnt]->s.angles, forward, right, up);
+	AngleVectors (targ->s.angles, forward, right, up);
 	VectorCopy (targ->s.origin, org);
 
 	if (targ->cast_info.scale != 1.0)
