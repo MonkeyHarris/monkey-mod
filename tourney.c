@@ -17,7 +17,6 @@ char default_bonus[16];
 char map_list_filename[32];
 int allow_map_voting;
 int map_voting_size;
-int wait_for_players;
 int disable_admin_voting;
 int pregametime;
 int num_maps;
@@ -68,6 +67,21 @@ edict_t *GetAdmin()
 			return doot;
 	}
 	return NULL;
+}
+
+int CountPlayers(qboolean ingame)
+{
+	int		count = 0;
+	int		i;
+	edict_t	*doot;
+
+	for (i = 1; i <= maxclients->value; i++)
+	{
+		doot = &g_edicts[i];
+		if (doot->client->pers.connected && (!ingame || doot->inuse))
+			count++;
+	}
+	return count;
 }
 
 //==============================================================
@@ -132,21 +146,22 @@ qboolean ResetServer (qboolean ifneeded)
 		setTeamName(2, "Nikki's Boyz");
 	}
 
-	// these do need a restart
+	// these are latched so do need a restart
 	if (ifneeded
 		&& !(default_teamplay[0] && strcmp(teamplay->string, default_teamplay))
 		&& !(default_dm_realmode[0] && strcmp(dm_realmode->string, default_dm_realmode)))
 		return false;
+
+	gi.dprintf("Resetting\n");
 
 	if (default_teamplay[0])
 		gi.cvar_set("teamplay", default_teamplay);
 	if (default_dm_realmode[0])
 		gi.cvar_set("dm_realmode", default_dm_realmode);
 	gi.cvar_set("cheats", "0");
-	if (default_random_map && num_maps)
-		Com_sprintf (command, sizeof(command), "map \"%s\"\n", maplist[rand() % num_maps]);
-	else
-		Com_sprintf (command, sizeof(command), "map \"%s\"\n", default_map[0] ? default_map : level.mapname);
+
+	Com_sprintf(command, sizeof(command), kpded2 ? "gamemap \"%s\"\n" : "map \"%s\"\n",
+		default_random_map && num_maps ? maplist[rand() % num_maps] : default_map[0] ? default_map : level.mapname);
 	gi.AddCommandString (command);
 	return true;
 }
@@ -301,16 +316,10 @@ void CheckAllPlayersSpawned ()
 	}
 }
 
-// restart the server if its empty in matchsetup mode
+// reset the server if it's empty in matchsetup mode
 void CheckIdleMatchSetup ()
 {
-	int		count = 0;
-	int		i;
-	edict_t	*doot;
-
-	for_each_player (doot, i)
-		count++;
-	if (count == 0)
+	if (CountPlayers(true) == 0)
 		ResetServer (false);
 }
 
@@ -337,7 +346,26 @@ void CheckStartPub ()
 	level.pregameframes--;
 	if (level.pregameframes <= 0)
 	{
-		Start_Pub ();
+		// wait idle until players arrive
+		if (CountPlayers(true) == 0)
+		{
+			if (level.time < 5 || CountPlayers(false) > 0)
+				return;
+			if (num_vote_set)
+			{
+				level.modeset = ENDGAMEVOTE;
+				level.modeframe = 0;
+			}
+			else
+				level.pregameframes = framerate;
+			level.lastactive = -1;
+			gi.dprintf("Waiting for players\n");
+			// enable kpded2's idle mode for minimal CPU usage while waiting (automatically disabled when players arrive)
+			if (kpded2)
+				gi.cvar_forceset("g_idle", "1");
+		}
+		else
+			Start_Pub ();
 		return;
 	}
 
@@ -372,18 +400,12 @@ void getTeamTags();
 // check if time,frag,cash limits have been reached in a match
 void CheckEndMatch ()
 {
-	int		i;
-	int		count;
-	edict_t	*doot;
-
     // snap - team tags
 	if (!manual_tagset && (level.framenum % (10 * framerate)) == 0)
 		getTeamTags();
 
-	count = 0;
-	for_each_player (doot, i)
-		count++;
-	if (count == 0)
+	// reset the server if it's empty
+	if (CountPlayers(true) == 0)
 	{
 		ResetServer (false);
 		return;
@@ -451,25 +473,23 @@ qboolean CheckExitLevel()
 				votes[ent->client->mapvote]++;
 		}
 	}
-	if (!count && level.time - level.lastactive >= 3)
+	if (!count)
 	{
 		if (ResetServer(true))
 			return false;
-		if (wait_for_players)
+		level.modeframe = 0;
+		level.player_num = 0;
+		if (team_cash[1] || team_cash[2])
 		{
-			level.modeframe = 0;
-			level.player_num = 0;
-			if (team_cash[1] || team_cash[2])
-			{
-				team_cash[2] = team_cash[1] = 0;
-				UpdateScore();
-			}
-			level.lastactive = -1;
-			gi.dprintf("Waiting for players\n");
-			UpdateTime();
-			if (kpded2) // enable kpded2's idle mode for reduced CPU usage while waiting for players (automatically disabled when players join)
-				gi.cvar_forceset("g_idle", "1");
+			team_cash[2] = team_cash[1] = 0;
+			UpdateScore();
 		}
+		level.lastactive = -1;
+		UpdateTime();
+		gi.dprintf("Waiting for players\n");
+		// enable kpded2's idle mode for minimal CPU usage while waiting (automatically disabled when players arrive)
+		if (kpded2)
+			gi.cvar_forceset("g_idle", "1");
 	}
 
 	if (level.modeframe == 30 * framerate)
@@ -553,24 +573,13 @@ void UpdateScore()
 
 void UpdateTime()
 {
-	char buf[32] = " ";
-	if (level.lastactive < 0)
-		strcpy(buf, "waiting");
-	else if (level.modeset == MATCHCOUNT)
-		sprintf(buf, "start in %d", 15 - (int)(level.modeframe * FRAMETIME));
-	else if (level.modeset == PREGAME)
-		sprintf(buf, "start in %d", (int)ceil(level.pregameframes * FRAMETIME));
-	else if ((level.modeset == MATCH || level.modeset == PUBLIC))
+	char buf[32] = "";
+	if ((level.modeset == MATCH || level.modeset == PUBLIC) && (int)timelimit->value)
 	{
-		if ((int)timelimit->value)
-		{
-			int t = (int)timelimit->value * 60 - (int)(level.modeframe * FRAMETIME);
-			if (t > 0)
-				sprintf(buf, "%d:%02d", t / 60, t % 60);
-		}
+		int t = (int)timelimit->value * 60 - (int)(level.modeframe * FRAMETIME);
+		if (t > 0)
+			sprintf(buf, "%d:%02d", t / 60, t % 60);
 	}
-	else if (level.intermissiontime)
-		strcpy(buf, "intermission");
 	gi.cvar_set(TIMENAME, buf);
 }
 

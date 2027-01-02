@@ -1476,8 +1476,8 @@ void ClientBegin (edict_t *ent)
 {
 	char *a;
 
-	// when self-hosting a server, tell the client about a non-standard framerate
-	if (!ent->inuse && framerate != 10 && !kpded2)
+	// when a patched client is hosting, tell others about a non-standard framerate
+	if (!ent->inuse && framerate != 10 && !(g_features & GMF_VARIABLE_FPS))
 	{
 		gi.WriteByte(svc_stufftext);
 		gi.WriteString(va("\177p upd %d\r\n", framerate));
@@ -1915,8 +1915,7 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 		return false;
 	if (SV_FilterPacket(value))
 	{
-		if (kpded2)
-			Info_SetValueForKey(userinfo, "rejmsg", "Banned."); // reason to give the client
+		Info_SetValueForKey(userinfo, "rejmsg", "Banned."); // reason to give the client
 		return false;
 	}
 
@@ -1930,18 +1929,16 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 	
 	if (CheckPlayerBan (userinfo))
 	{
-		if (kpded2)
-			Info_SetValueForKey(userinfo, "rejmsg", "Banned."); // reason to give the client
+		Info_SetValueForKey(userinfo, "rejmsg", "Banned."); // reason to give the client
 		return false;
 	}
 
 	// clear the respawning variables
 	InitClientResp (ent->client);
-	{
-		memset(&ent->client->pers, 0, sizeof(ent->client->pers));
-		InitClientPersistant (ent->client);
-		ent->client->pers.connected = -1; // distinguish between initial and map change connections
-	}
+
+	memset(&ent->client->pers, 0, sizeof(ent->client->pers));
+	InitClientPersistant (ent->client);
+	ent->client->pers.connected = -1; // distinguish between initial and map change connections
 
 	value = Info_ValueForKey (userinfo, "ip");
 	strncpy(ent->client->pers.ip, value, sizeof(ent->client->pers.ip) - 1);
@@ -1960,9 +1957,25 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 	if (!strncmp(value, "121p", 4))
 		ent->client->pers.patched = atoi(value + 4);
 
-	// when self-hosting a non-standard framerate server, all clients must support it
+	// get the client's patch feature compatibility
+	ent->client->pers.pfeatures = atoi(Info_ValueForKey(userinfo, "*PF"));
+	if (!ent->client->pers.pfeatures && ent->client->pers.patched)
+	{
+		if (ent->client->pers.patched >= 3)
+			ent->client->pers.pfeatures |= PF_LAYOUT_DT_YI;
+		if (ent->client->pers.patched >= 4)
+			ent->client->pers.pfeatures |= PF_RAILTRAIL_COLOR;
+		if (ent->client->pers.patched >= 5)
+			ent->client->pers.pfeatures |= PF_LAYOUT_HUD;
+		if (ent->client->pers.patched >= 10)
+			ent->client->pers.pfeatures |= PF_SNAPFIX;
+		if (ent->client->pers.patched >= 11)
+			ent->client->pers.pfeatures |= PF_LAYOUT_PIC | PF_VARIABLE_FPS;
+	}
+
+	// when a patched client is hosting with a non-standard framerate, all other clients must support it
 	// kpded2 should be used instead for hosting a server that supports a mix of clients
-	if (framerate != 10 && !kpded2 && ent->client->pers.patched < 11)
+	if (framerate != 10 && !(g_features & GMF_VARIABLE_FPS) && !(ent->client->pers.pfeatures & PF_VARIABLE_FPS))
 	{
 		ent->client->pers.connected = 0;
 		return false;
@@ -2096,7 +2109,7 @@ skiplist:
 	}
 
 	// kpded2 sets ping to -1 if they're reconnecting (-2 after downloading a PAK)
-	if (kpded2 && ent->client->ping < 0)
+	if (ent->client->ping < 0)
 		gi.bprintf (PRINT_HIGH, "%s is reconnecting\n", ent->client->pers.netname);
 	else
 		gi.bprintf (PRINT_HIGH | (1 << 2), ent->client->pers.connected < 0 ? "%s cancelled connecting\n" : "%s checked out\n", ent->client->pers.netname); // red text with patch
@@ -2111,7 +2124,7 @@ skiplist:
 edict_t	*pm_passent;
 
 // pmove doesn't need to know about passent and contentmask
-#if __linux__
+#if __linux__ && __i386__
 trace_t	__attribute__((callee_pop_aggregate_return(0))) PM_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 #else
 trace_t	PM_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)

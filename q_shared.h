@@ -23,6 +23,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
+#include <stddef.h>
 
 #if (defined _M_IX86 || defined __i386__) && !defined C_ONLY
 #define id386	1
@@ -178,24 +179,6 @@ float	anglemod(float a);
 float LerpAngle (float a1, float a2, float frac);
 // Ridah
 float AngleDiff (float a2, float a1);
-
-#ifdef WIN32
-#define BOX_ON_PLANE_SIDE(emins, emaxs, p)	\
-	(((p)->type < 3)?						\
-	(										\
-		((p)->dist <= (emins)[(p)->type])?	\
-			1								\
-		:									\
-		(									\
-			((p)->dist >= (emaxs)[(p)->type])?\
-				2							\
-			:								\
-				3							\
-		)									\
-	)										\
-	:										\
-		BoxOnPlaneSide( (emins), (emaxs), (p)))
-#endif
 
 void ProjectPointOnPlane( vec3_t dst, const vec3_t p, const vec3_t normal );
 void PerpendicularVector( vec3_t dst, const vec3_t src );
@@ -585,7 +568,7 @@ typedef struct
 	int			waterlevel;
 
 	// callbacks to test the world
-#if __linux__
+#if __linux__ && __i386__
 	// callee_pop_aggregate_return attribute allows modern GCC to be used
 	trace_t		(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end) __attribute__((callee_pop_aggregate_return(0)));
 #else

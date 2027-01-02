@@ -117,6 +117,18 @@
     <ClCompile Include="voice_punk.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="g_nav.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="g_nav_cells.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="g_nav_io.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="g_nav_misc.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="file.h">

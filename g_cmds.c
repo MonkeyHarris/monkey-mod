@@ -1714,7 +1714,7 @@ void Cmd_Players_f (edict_t *ent)
 	for (a=1; a<=maxclients->value; a++)
 	{
 		gclient_t *c = g_edicts[a].client;
-		if (g_edicts[a].inuse || (c->pers.connected && (kpded2 || c->pers.nocontact < 120)))
+		if (g_edicts[a].inuse || (c->pers.connected && ((g_features & GMF_WANT_ALL_DISCONNECTS) || c->pers.nocontact < 120)))
 		{
 			char ping[16], ver[16];
 			sprintf(ping, g_edicts[a].inuse ? "%d" : "CNCT", c->ping);
@@ -2295,7 +2295,6 @@ void Cmd_SetTimeLimit_f (edict_t *ent, char *value)
 		}
 		gi.cvar_set("timelimit", value);
 		gi.bprintf(PRINT_HIGH, "The timelimit has been set to %d\n", i);
-		UpdateTime();
 	}
 	else
 		gi.cprintf(ent, PRINT_HIGH, "You do not have admin\n");
@@ -2572,8 +2571,8 @@ void Cmd_LaserColor_f(edict_t *ent, char *value)
 		gi.cprintf(ent, PRINT_HIGH, "Usage: lasercolor <n>\n0 = red, 1 = yellow, 2 = green, 3 = blue, 4 = purple\n");
 	else
 		ent->client->pers.lasercolor = atoi(value);
-	if (ent->client->pers.patched < 4)
-		gi.cprintf(ent, PRINT_HIGH, "You need the latest patch from www.kingpin.info to see different color lasers\n");
+	if (!(ent->client->pers.pfeatures & PF_RAILTRAIL_COLOR))
+		gi.cprintf(ent, PRINT_HIGH, "You need the patch from www.kingpin.info to see different color lasers\n");
 }
 
 void Cmd_SetPos_f(edict_t *ent)
@@ -2619,7 +2618,7 @@ void Cmd_Status_f(edict_t *ent)
 		for (a=1; a<=maxclients->value; a++)
 		{
 			gclient_t *c = g_edicts[a].client;
-			if (g_edicts[a].inuse || (c->pers.connected && (kpded2 || c->pers.nocontact < 120)))
+			if (g_edicts[a].inuse || (c->pers.connected && ((g_features & GMF_WANT_ALL_DISCONNECTS) || c->pers.nocontact < 120)))
 			{
 				char buf[16];
 				sprintf(buf, g_edicts[a].inuse ? "%d" : "CNCT", c->ping);

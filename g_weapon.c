@@ -614,7 +614,7 @@ void fire_shotgun (edict_t *self, vec3_t start, vec3_t aimdir, int damage, int k
 	if (self->client)
 	{
 		// consider at least half the bullets hitting as 100% success
-		self->client->resp.accshot += (count + 1) / 2;;
+		self->client->resp.accshot += (count + 1) / 2;
 		self->client->resp.acchit += hits < (count + 1) / 2 ? hits : (count + 1) / 2;
 	}
 }
@@ -2436,8 +2436,8 @@ static qboolean fire_concussion (edict_t *self, vec3_t start, vec3_t aimdir, flo
 	if (self->client)
 		self->client->attacked = true;
 
-	tr = gi.trace (self->s.origin, NULL, NULL, start, self, MASK_SHOT );
-	if (!(tr.fraction < 1.0))
+	if ((fabs(start[0] - self->s.origin[0]) < self->maxs[0] && fabs(start[1] - self->s.origin[1]) < self->maxs[0]) // skip start trace if it's within self
+		|| (tr = gi.trace(self->s.origin, NULL, NULL, start, self, MASK_SHOT), tr.fraction == 1))
 	{
 		vectoangles (aimdir, dir);
 		AngleVectors (dir, forward, right, up);

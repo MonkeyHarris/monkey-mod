@@ -17,9 +17,9 @@ void UpdateChaseCam(edict_t *ent)
 	{
 		ent->client->chase_dist = 20;
 		ent->client->chase_height = targ->viewheight;
-		if (kpded2)
+		if (g_features & GMF_CLIENTPOV)
 		{
-			// kpded2 can remove the target's body from view, so no need to move ahead of them
+			// can remove the target's body from view, so no need to move ahead of them
 			VectorCopy(ownerv, ent->s.origin);
 		}
 		else

@@ -327,7 +327,7 @@ void SpectatorScoreboardMessage (edict_t *ent)
 	for (i=0 ; i<maxclients->value ; i++)
 	{
 		player = g_edicts + 1 + i;
-		if (player->inuse || !player->client || player->client->pers.team || !player->client->pers.connected || !(kpded2 || player->client->pers.nocontact < 120))
+		if (player->inuse || !player->client || player->client->pers.team || !player->client->pers.connected || !((g_features & GMF_WANT_ALL_DISCONNECTS) || player->client->pers.nocontact < 120))
 			continue;
 
 		tag = "666";
@@ -872,7 +872,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 		}
 	}
 
-	if (ent->client->pers.patched >= 3)
+	if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 	{
 		// set Y auto-increment (for all dmstr/ds/dt)
 		Com_sprintf (entry, sizeof(entry), "yi 17 ");
@@ -885,13 +885,13 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 	for (i=0 ; i<game.maxclients ; i++)
 	{
 		cl = &game.clients[i];
-		if (!cl->pers.team || !cl->pers.connected || !(kpded2 || cl->pers.nocontact < 120))
+		if (!cl->pers.team || !cl->pers.connected || !((g_features & GMF_WANT_ALL_DISCONNECTS) || cl->pers.nocontact < 120))
 			continue;
 		total++;
 	}
 
-	j = (ent->client->showscores == SCOREBOARD ? (setup && !level.intermissiontime ? 23 : 26) : ent->client->pers.patched >= 3 ? 34 : 48);
-	if (ent->client->pers.patched >= 3)
+	j = (ent->client->showscores == SCOREBOARD ? (setup && !level.intermissiontime ? 23 : 26) : ent->client->pers.pfeatures & PF_LAYOUT_DT_YI ? 34 : 48);
+	if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 		j -= 6;
 	tmax = (1024 - 310 - stringlength) / j;
 	if (tmax < total)
@@ -915,7 +915,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 		{
 			cl = &game.clients[i];
 			cl_ent = g_edicts + 1 + i;
-			if (cl->pers.team != team || !cl->pers.connected || !(kpded2 || cl->pers.nocontact < 120))
+			if (cl->pers.team != team || !cl->pers.connected || !((g_features & GMF_WANT_ALL_DISCONNECTS) || cl->pers.nocontact < 120))
 				continue;
 
 			if (!cl_ent->inuse)
@@ -953,7 +953,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 		strcpy (string + stringlength, entry);
 		stringlength += j;
 
-		if (ent->client->pers.patched >= 3)
+		if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 		{
 			// set Y start position for players list
 			Com_sprintf (entry, sizeof(entry), "yv %i ", yofs + -60);
@@ -981,7 +981,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 			if (!cl_ent->inuse)
 			{
 				tag = "666";
-				if (ent->client->pers.patched >= 3)
+				if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 					Com_sprintf (entry, sizeof(entry), "dmstr %s \"%-13s  connecting\" ",
 						tag, cl->pers.netname);
 				else
@@ -990,7 +990,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 			}
 			else if (ent->client->showscores == SCOREBOARD)
 			{
-				if (ent->client->pers.patched >= 3)
+				if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 					Com_sprintf (entry, sizeof(entry),
 						"ds %s %i %i %i %i ",
 						tag, sorted[i], cl->ping, cl->resp.score, cl->resp.deposited);
@@ -1014,7 +1014,7 @@ void GrabDaLootScoreboardMessage (edict_t *ent)
 							fn = weapnames[j];
 					}
 				}
-				if (ent->client->pers.patched >= 3)
+				if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 				{
 					if ((int)teamplay->value == TM_GANGBANG)
 						Com_sprintf (entry, sizeof(entry),
@@ -1217,13 +1217,13 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 	strcpy (string + stringlength, entry);
 	stringlength += j;
 
-	tmax = (1024 - stringlength) / (ent->client->pers.patched >= 3 ? 28 : 48);
+	tmax = (1024 - stringlength) / (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI ? 28 : 48);
 	if (tmax > 21)
 		tmax = 21;
 	if (total > tmax)
 		total = tmax - 1;
 
-	if (ent->client->pers.patched >= 3)
+	if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 	{
 		// set Y start position and auto-increment for players list
 		Com_sprintf (entry, sizeof(entry), "yv -60 yi 17 ");
@@ -1250,7 +1250,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 
 		if (ent->client->showscores == SCOREBOARD)
 		{
-			if (ent->client->pers.patched >= 3)
+			if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 				Com_sprintf (entry, sizeof(entry),
 					"ds %s %i %i %i %i ",
 					tag, sorted[i], cl->ping, cl->resp.time / (60 * framerate), cl->resp.score);
@@ -1274,7 +1274,7 @@ void DeathmatchScoreboardMessage (edict_t *ent)
 						fn = weapnames[j];
 				}
 			}
-			if (ent->client->pers.patched >= 3)
+			if (ent->client->pers.pfeatures & PF_LAYOUT_DT_YI)
 				Com_sprintf (entry, sizeof(entry),
 					"dt %s %i \"%5i %4i %4s\" ",
 					tag, sorted[i], cl->resp.deposited, cl->resp.accshot ? cl->resp.acchit * 1000 / cl->resp.accshot : 0, fn);
@@ -1444,7 +1444,7 @@ void Cmd_Score_f (edict_t *ent)
 						dood = g_edicts + 1 + i;
 						if (dood->client && ((dood->inuse && dood->client->pers.spectator == SPECTATING)
 							|| (!dood->inuse && !dood->client->pers.team && dood->client->pers.connected
-								&& (kpded2 || dood->client->pers.nocontact < 120))))
+								&& ((g_features & GMF_WANT_ALL_DISCONNECTS) || dood->client->pers.nocontact < 120))))
 							goto done;
 					}
 				}

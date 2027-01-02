@@ -1368,14 +1368,18 @@ void SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	yt <value>
 	xv <value>
 	yv <value>
+	yi <value>					// auto-increment Y by value after dmstr/ds/dt - needs PF_LAYOUT_DT_YI
 
 	// drawing
-	hud							// treat layout as part of HUD for scaling with patch (must be 1st item)
+	hud							// treat layout as part of HUD for scaling (must be 1st item) - needs PF_LAYOUT_HUD
 	picn <name>
-	pic <stat>					// not supported until patch v11 (0-7 ignored to avoid problematic Q2 remnants in SDK)
-	pica <value>				// 0-100 alpha level for pic/picn with patch v11+ (default 75)
+	pic <stat>					// 0-7 ignored to avoid problematic Q2 remnants in SDK - needs PF_LAYOUT_PIC
+	pica <value>				// 0-100 alpha level for pic/picn (default 75) - needs PF_LAYOUT_PIC
 	num <fieldwidth> <stat>
 	string <text>
+	dmstr <color> <text>
+	ds <color> <client#> <ping> <hits> <deposit>
+	dt <color> <client#> <text>		// draw client name and text in colour - needs PF_LAYOUT_DT_YI
 
 	// control
 	if <stat>

@@ -17,10 +17,10 @@ int fgetline (FILE* infile, char* buffer)
 
 	ch = fgetc(infile);
 
-	while ((ch != EOF) && ((unsigned)ch < ' '))
+	while (ch != EOF && (unsigned)ch < ' ')
 		ch = fgetc(infile);
 
-	while ((ch != EOF) && (ch != '\n') && (ch != '\r'))
+	while (ch != EOF && ch != '\n' && ch != '\r')
 	{
 		if (i < (MAX_STRING_LENGTH-1))
 			buffer[i++] = ch;
@@ -37,7 +37,7 @@ qboolean LoadConfig()
 	FILE*	infile;
 	int	mode = -1, c;
 	char	buffer[MAX_STRING_LENGTH];
-	char	key[64], param[64];
+	char	key[MAX_STRING_LENGTH], param[MAX_STRING_LENGTH];
 	char	*dir;
 	cvar_t	*game_dir;
 	struct stat st;
@@ -85,7 +85,6 @@ qboolean LoadConfig()
 	unlimited_curse = false;
 	pickup_sounds = false;
 	enable_killerhealth = false;
-	wait_for_players = false;
 	num_MOTD_lines = 0;
 
 	// Open config file
@@ -119,66 +118,66 @@ qboolean LoadConfig()
 		if (!c) continue;
 
 		if (!strcmp(key, "admin_code"))
-			strncpy(admincode, param, 16);
+			strncpy(admincode, param, sizeof(admincode) - 1);
 		else if (!strcmp(key, "maps_file") || !strcmp(key, "custom_map_file"))
 		{
 			if (c == 2 && ((int)teamplay->value != 1 || !map_list_filename[0]))
-				strncpy(map_list_filename, param, 32);
+				strncpy(map_list_filename, param, sizeof(map_list_filename) - 1);
 		}
 		else if (!strcmp(key, "bm_maps_file"))
 		{
 			if (c == 2 && (int)teamplay->value == 1)
-				strncpy(map_list_filename, param, 32);
+				strncpy(map_list_filename, param, sizeof(map_list_filename) - 1);
 		}
 		else if (!strcmp(key, "default_map"))
 		{
 			if (c == 2)
-				strncpy(default_map, param, 32);
+				strncpy(default_map, param, sizeof(default_map) - 1);
 		}
 		else if (!strcmp(key, "default_teamplay"))
 		{
 			if (c == 2)
-				strncpy(default_teamplay, param, 16);
+				strncpy(default_teamplay, param, sizeof(default_teamplay) - 1);
 		}
 		else if (!strcmp(key, "default_dmflags"))
 		{
 			if (c == 2)
-				strncpy(default_dmflags, param, 16);
+				strncpy(default_dmflags, param, sizeof(default_dmflags) - 1);
 		}
 		else if (!strcmp(key, "default_password"))
 		{
 			if (c == 2)
-				strncpy(default_password, param, 16);
+				strncpy(default_password, param, sizeof(default_password) - 1);
 		}
 		else if (!strcmp(key, "default_timelimit"))
 		{
 			if (c == 2)
-				strncpy(default_timelimit, param, 16);
+				strncpy(default_timelimit, param, sizeof(default_timelimit) - 1);
 		}
 		else if (!strcmp(key, "default_fraglimit"))
 		{
 			if (c == 2)
-				strncpy(default_fraglimit, param, 16);
+				strncpy(default_fraglimit, param, sizeof(default_fraglimit) - 1);
 		}
 		else if (!strcmp(key, "default_cashlimit"))
 		{
 			if (c == 2)
-				strncpy(default_cashlimit, param, 16);
+				strncpy(default_cashlimit, param, sizeof(default_cashlimit) - 1);
 		}
 		else if (!strcmp(key, "default_dm_realmode"))
 		{
 			if (c == 2)
-				strncpy(default_dm_realmode, param, 16);
+				strncpy(default_dm_realmode, param, sizeof(default_dm_realmode) - 1);
 		}
 		else if (!strcmp(key, "default_anti_spawncamp"))
 		{
 			if (c == 2)
-				strncpy(default_anti_spawncamp, param, 16);
+				strncpy(default_anti_spawncamp, param, sizeof(default_anti_spawncamp) - 1);
 		}
 		else if (!strcmp(key, "default_bonus"))
 		{
 			if (c == 2)
-				strncpy(default_bonus, param, 16);
+				strncpy(default_bonus, param, sizeof(default_bonus) - 1);
 		}
 		else if (!strcmp(key, "MOTD"))
 			mode = ADD_MOTD_LINE;
@@ -189,12 +188,12 @@ qboolean LoadConfig()
 		else if (!strcmp(key, "ban_name_filename"))
 		{
 			if (c == 2)
-				strncpy(ban_name_filename, param, 32);
+				strncpy(ban_name_filename, param, sizeof(ban_name_filename) - 1);
 		}
 		else if (!strcmp(key, "ban_ip_filename"))
 		{
 			if (c == 2)
-				strncpy(ban_ip_filename, param, 32);
+				strncpy(ban_ip_filename, param, sizeof(ban_ip_filename) - 1);
 		}
 		else if (!strcmp(key, "disable_admin_voting"))
 			disable_admin_voting = true;
@@ -210,7 +209,7 @@ qboolean LoadConfig()
 		else if (!strcmp(key, "rconx_file"))
 		{
 			if (c == 2)
-				strncpy(rconx_file, param, 32);
+				strncpy(rconx_file, param, sizeof(rconx_file) - 1);
 		}
 		else if (!strcmp(key, "keep_admin_status"))
 			keep_admin_status = true;
@@ -226,8 +225,6 @@ qboolean LoadConfig()
 			pickup_sounds = true;
 		else if (!strcmp(key, "enable_killerhealth"))
 			enable_killerhealth = true;
-		else if (!strcmp(key, "wait_for_players"))
-			wait_for_players = true;
 		else
 			gi.dprintf("Unknown comp.ini line: %s\n", buffer);
 	}
@@ -261,7 +258,7 @@ skipini:
 					continue;
 
 				kp_strlwr(buffer);
-				strncpy(ban_name[num_ban_names].value, buffer, 16);
+				strncpy(ban_name[num_ban_names].value, buffer, sizeof(ban_name[num_ban_names].value) - 1);
 				num_ban_names++;
 				if (num_ban_names == 100)
 					break;
@@ -296,7 +293,7 @@ skipban_name:
 				if (buffer[0] == '/' && buffer[1] == '/')
 					continue;
 
-				strncpy(ban_ip[num_ban_ips].value, buffer, 16);
+				strncpy(ban_ip[num_ban_ips].value, buffer, sizeof(ban_ip[num_ban_ips].value) - 1);
 				num_ban_ips++;
 				if (num_ban_ips == 100)
 					break;

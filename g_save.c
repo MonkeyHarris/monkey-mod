@@ -334,32 +334,43 @@ void InitGame (void)
 		cmd_check[i] = 'A'+(rand()%26);
 	cmd_check[i] = 0;
 
+	g_features = 0;
 	framerate = 10;
-	if (kpded2)
 	{
 		/*
 			enable kpded2 features:
 			GMF_CLIENTNOENTS - removes everything when spectating is disabled
 			GMF_CLIENTPOV - improved eyecam chase mode
 			GMF_CLIENTTEAM - team info in server browsers
-			GMF_VARIABLE_FPS - supports variable server FPS (sv_fps)
+			GMF_VARIABLE_FPS - supports variable FPS/tickrate (sv_fps)
 			GMF_WANT_ALL_DISCONNECTS - cancelled connection notifications
 			GMF_WANT_COUNTRY - receive country info in ClientConnect
 		*/
-		gi.cvar_forceset("g_features", va("%d", GMF_CLIENTPOV | GMF_CLIENTNOENTS | GMF_WANT_ALL_DISCONNECTS
-			| GMF_WANT_COUNTRY | GMF_VARIABLE_FPS | (teamplay->value ? GMF_CLIENTTEAM : 0)));
-
-		if ((int)gi.cvar("sv_features", "", 0)->value & GMF_VARIABLE_FPS)
-			framerate = gi.cvar("sv_fps", "10", CVAR_LATCH)->value;
-
-		sv_antilag = gi.cvar("sv_antilag", NULL, 0);
-	}
-	else if (patched >= 11)
-	{
-		// enable variable FPS when hosted by a supporting patched client
-		cvar_t *sv_fps = gi.cvar("sv_fps", NULL, CVAR_LATCH);
-		if (sv_fps)
-			framerate = sv_fps->value;
+		cvar_t *sv_features = gi.cvar("sv_features", NULL, 0);
+		if (sv_features)
+		{
+			g_features = (GMF_CLIENTPOV | GMF_CLIENTNOENTS | GMF_WANT_ALL_DISCONNECTS | GMF_WANT_COUNTRY | GMF_VARIABLE_FPS | (teamplay->value ? GMF_CLIENTTEAM : 0))
+				& (int)sv_features->value;
+			gi.cvar_forceset("g_features", va("%d", g_features));
+			if (g_features & GMF_VARIABLE_FPS)
+				framerate = gi.cvar("sv_fps", "10", CVAR_LATCH)->value;
+			sv_antilag = gi.cvar("sv_antilag", NULL, 0);
+		}
+		else
+		{
+			// enable variable FPS/tickrate when hosted by a supporting patched client
+			cvar_t *ver = gi.cvar("ver", NULL, 0);
+			if (ver && !memcmp(ver->string, "121p", 4))
+			{
+				int patched = atoi(ver->string + 4);
+				if (patched >= 11)
+				{
+					cvar_t *sv_fps = gi.cvar("sv_fps", NULL, CVAR_LATCH);
+					if (sv_fps && sv_fps->value > 10)
+						framerate = sv_fps->value;
+				}
+			}
+		}
 	}
 	frametime = 1.0 / framerate;
 	if (!sv_antilag)

@@ -685,11 +685,11 @@ extern	int	meansOfDeath;
 
 extern	edict_t			*g_edicts;
 
-#define	FOFS(x) (int)&(((edict_t *)0)->x)
-#define	STOFS(x) (int)&(((spawn_temp_t *)0)->x)
-#define	LLOFS(x) (int)&(((level_locals_t *)0)->x)
-#define	CLOFS(x) (int)&(((gclient_t *)0)->x)
-#define	CMOFS(x) (int)&(((cast_memory_t *)0)->x)
+#define	FOFS(x) offsetof(edict_t,x)
+#define	STOFS(x) offsetof(spawn_temp_t,x)
+#define	LLOFS(x) offsetof(level_locals_t,x)
+#define	CLOFS(x) offsetof(gclient_t,x)
+#define	CMOFS(x) offsetof(cast_memory_t,x)
 
 #define random()	((rand () & 0x7fff) / ((float)0x7fff))
 #define crandom()	(2.0 * (random() - 0.5))
@@ -764,7 +764,7 @@ extern	cvar_t	*instajump;
 extern cvar_t	*sv_antilag;
 
 extern	qboolean	kpded2;
-extern	int			patched;
+extern	int			g_features;
 
 #define world	(&g_edicts[0])
 
@@ -1156,7 +1156,7 @@ void UpdateTeams();
 void UpdateScore();
 void UpdateTime();
 edict_t *GetAdmin();
-
+int CountPlayers(qboolean ingame);
 
 
 //============================================================================
@@ -1230,6 +1230,7 @@ typedef struct
 
 	int			version;
 	int			patched;		// patch version
+	int			pfeatures;		// supported patch features
 
 	int			team;
 
@@ -1812,7 +1813,6 @@ extern char default_bonus[16];
 extern char map_list_filename[32];
 extern int allow_map_voting;
 extern int map_voting_size;
-extern int wait_for_players;
 extern int disable_admin_voting;
 extern int pregametime;
 extern int num_maps;
@@ -1872,8 +1872,8 @@ extern int next_random_mode;
 extern char cmd_check[8];
 
 /*
-	The Kingpin client can download models/skins/maps/textures but its support for
-	sounds/images/skies is broken. The broken image download support can be taken
+	The standard Kingpin client can download models/skins/maps/textures but its support
+	for sounds/images/skies is broken. The broken image download support can be taken
 	advantage of though to allow those things to be downloaded, which is what kpded2
 	does. Sounds passed to "soundindex" (eg. "target_speaker" entities) and skies are
 	handled automatically by kpded2, but the "imageindex" function can be used (eg. via

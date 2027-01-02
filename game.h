@@ -26,7 +26,15 @@ SOLID_BSP			// bsp clip, touch on edge
 #define GMF_CLIENTTEAM		0x100	// server is able to read team field from gclient_s struct to include in Gamespy status request replies
 #define GMF_CLIENTNOENTS	0x200	// server is able to read noents field from gclient_s struct to send no entities to client
 #define GMF_WANT_COUNTRY	0x400	// inform game DLL of client's country in ClientConnect userinfo
-#define GMF_VARIABLE_FPS	0x800	// game supports variable server FPS (sv_fps) and wants framerate gclient_s field
+#define GMF_VARIABLE_FPS	0x800	// game supports variable FPS/tickrate (sv_fps) and wants framerate gclient_s field
+
+// patch features that may be enabled in a client's "*PF" userinfo
+#define PF_LAYOUT_DT_YI		1	// layout dt+yi options
+#define PF_LAYOUT_HUD		2	// layout hud option
+#define PF_LAYOUT_PIC		4	// layout pic+pica options
+#define PF_RAILTRAIL_COLOR	8	// coloured railgun/laser (MZ3_RAILTRAIL_COLOR)
+#define PF_VARIABLE_FPS		16	// variable FPS/tickrate (sv_fps)
+#define PF_SNAPFIX			32	// position is rounded to nearest instead of 0
 
 //===============================================================
 
@@ -119,7 +127,7 @@ typedef struct
 	void	(*setmodel) (edict_t *ent, char *name);
 
 	// collision detection
-#if __linux__
+#if __linux__ && __i386__
 	// callee_pop_aggregate_return attribute allows modern GCC to be used
 	trace_t	(*trace) (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *passent, int contentmask) __attribute__((callee_pop_aggregate_return(0)));
 #else

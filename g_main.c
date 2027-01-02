@@ -90,7 +90,7 @@ cvar_t	*instajump;
 cvar_t	*sv_antilag;
 
 qboolean kpded2;
-int patched;
+int g_features;
 
 int framerate;
 float frametime;
@@ -215,13 +215,6 @@ game_export_t *GetGameAPI (game_import_t *import)
 
 	// check if the host is kpded2
 	kpded2 = !strncmp(gi.cvar("version", "", 0)->string, "kpded", 5);
-
-	{
-		// check if the host is a patched client
-		cvar_t *ver = gi.cvar("ver", NULL, 0);
-		if (ver && !memcmp(ver->string, "121p", 4))
-			patched = atoi(ver->string + 4);
-	}
 
 	return &globals;
 }
@@ -386,20 +379,17 @@ void CheckDMRules (void)
 	if (level.intermissiontime)
 		return;
 
-	if (level.time - level.lastactive >= 60)
+	// reset the server if it's been idle for a minute
+	if (level.time - level.lastactive >= 60 && CountPlayers(true) == 0)
 	{
-		// the server has been idle for a minute, reset to default settings if needed
-		if (ResetServer(true))
-			return;
-
-		if (wait_for_players && !(int)timelimit->value)
+		if (num_vote_set)
 		{
-			level.lastactive = -1;
-			gi.dprintf("Waiting for players\n");
-			UpdateTime();
-			if (kpded2) // enable kpded2's idle mode for reduced CPU usage while waiting for players (automatically disabled when players join)
-				gi.cvar_forceset("g_idle", "1");
+			level.modeset = ENDGAMEVOTE;
+			level.modeframe = 0;
 		}
+		else
+			ResetServer(false);
+		return;
 	}
 
 	if ((int)teamplay->value == 1)
@@ -458,14 +448,9 @@ ExitLevel
 
 void ExitLevel (void)
 {
-	int		i;
-	edict_t	*ent;
 	char	command [256];
-	int		count = 0;
 
-	for_each_player (ent,i)
-		count++;
-	if (!count && ResetServer(true))
+	if (CountPlayers(true) == 0 && ResetServer(true))
 		return; // server reset instead
 
 	if (!level.changemap)
@@ -474,6 +459,7 @@ void ExitLevel (void)
 		level.changemap = level.mapname;
 	}
 
+	// kpded2 will automatically change "gamemap" to "map" when needed
 	if (!kpded2 && (teamplay->latched_string || dm_realmode->latched_string))
 		Com_sprintf(command, sizeof(command), "map \"%s\"\n", level.changemap);
 	else
@@ -504,29 +490,12 @@ void G_RunFrame (void)
 	level.framestarttime = Sys_Milliseconds();
 
 	// if the map started a long time ago, restart before counters overflow
-	if (level.framenum > 0x100000)
+	if (level.framenum > 0x100000 && CountPlayers(true) == 0)
 	{
-		int		i, count = 0;
-		edict_t *player;
-
-		for_each_player(player, i)
-			count++;
-		if (!count)
-		{
-			char	command[64];
-			Com_sprintf(command, sizeof(command), "gamemap \"%s\"\n", level.mapname);
-			gi.AddCommandString(command);
-			return;
-		}
-	}
-
-	if (!level.lastactive && wait_for_players && !num_vote_set && level.time >= 5)
-	{
-		level.lastactive = -1;
-		gi.dprintf("Waiting for players\n");
-		UpdateTime();
-		if (kpded2) // enable kpded2's idle mode for reduced CPU usage while waiting for players (automatically disabled when players join)
-			gi.cvar_forceset("g_idle", "1");
+		char	command[64];
+		Com_sprintf(command, sizeof(command), "gamemap \"%s\"\n", level.mapname);
+		gi.AddCommandString(command);
+		return;
 	}
 
 	// skip frame processing if the server is waiting for players
@@ -778,7 +747,6 @@ void G_RunFrame (void)
 					ent->s.renderfx2 &= ~RF2_DIR_LIGHTS;
 			}
 		}
-
 	}
 
 	// see if it is time to end a deathmatch

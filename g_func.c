@@ -2,14 +2,6 @@
 #include "g_local.h"
 #include "g_func.h"
 
-#ifdef _WIN32
-cvar_t	*nav_dynamic;
-cvar_t	*nav_debug;
-cvar_t	*nav_optimize;
-
-cvar_t	*nav_aipath;
-#endif
-
 /*
 =========================================================
 

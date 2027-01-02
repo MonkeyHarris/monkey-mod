@@ -1739,23 +1739,20 @@ void ClientEndServerFrame (edict_t *ent)
 		}
 	}
 
-	if (kpded2)
-	{
-		// if eyecam is enabled, set who's eyes we're looking through
-		if (ent->client->chase_target && ent->client->chase_mode == EYECAM_CHASE && !ent->client->chase_target->deadflag)
-			ent->client->pov = ent->client->chase_target - g_edicts - 1;
-		else
-			ent->client->pov = -1;
+	// if eyecam is enabled, set who's eyes we're looking through (requires kpded2)
+	if (ent->client->chase_target && ent->client->chase_mode == EYECAM_CHASE && !ent->client->chase_target->deadflag)
+		ent->client->pov = ent->client->chase_target - g_edicts - 1;
+	else
+		ent->client->pov = -1;
 
-		// set team info to be shown in server browsers
-		ent->client->team = ent->client->pers.team;
+	// set team info to be shown in server browsers (requires kpded2)
+	ent->client->team = ent->client->pers.team;
 
-		// don't send any entities/players to spectators when spectating is disabled
-		if (level.modeset == MATCH && no_spec->value && ent->client->pers.spectator == SPECTATING && !ent->client->pers.admin && !ent->client->pers.rconx[0])
-			ent->client->noents = true;
-		else
-			ent->client->noents = false;
-	}
+	// don't send any entities/players to spectators when spectating is disabled (requires kpded2)
+	if (level.modeset == MATCH && no_spec->value && ent->client->pers.spectator == SPECTATING && !ent->client->pers.admin && !ent->client->pers.rconx[0])
+		ent->client->noents = true;
+	else
+		ent->client->noents = false;
 
 	//
 	// If the origin or velocity have changed since ClientThink(),
@@ -1986,7 +1983,7 @@ updatescore:
 	{
 		DeathmatchScoreboard(ent);
 		if (!kpded2)
-			return;
+			return; // no cvar checks in same frame to avoid overflows
 	}
 
 	if (level.intermissiontime)
